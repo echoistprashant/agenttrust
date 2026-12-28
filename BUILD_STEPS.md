@@ -17,7 +17,7 @@
 
 - **Phase 1 — Foundation & Config:** [x] 01 · [x] 02 · [x] 03
 - **Phase 2 — Core Math & Independent Audit:** [x] 04 · [x] 05 · [x] 06
-- **Phase 3 — Identity & Dynamic Registry:** [x] 07 · [x] 08 · [ ] 09 · [ ] 10
+- **Phase 3 — Identity & Dynamic Registry:** [x] 07 · [x] 08 · [x] 09 · [ ] 10
 - **Phase 4 — SQLite Store, Ledger & Atomic Stop:** [ ] 11 · [ ] 12 · [ ] 13 · [ ] 14
 - **Phase 5 — Schemas, Model Adapter & Role Loops:** [ ] 15 · [ ] 16 · [ ] 17 · [ ] 18 · [ ] 19
 - **Phase 6 — Orchestrator & Attack Suite:** [ ] 20 · [ ] 21 · [ ] 22 · [ ] 23 · [ ] 24
