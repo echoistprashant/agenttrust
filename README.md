@@ -24,7 +24,7 @@ Copy-Item .env.example .env
 ```powershell
 python -m pytest -q
 ```
-Last observed result: **`48 passed in 5.50s`** (0 network calls, 0 API quota used).
+Last observed result: **`58 passed`** offline (0 network calls, 0 API quota used).
 
 ## Run the 4 Isolated Scenarios (CLI)
 ```powershell
@@ -66,6 +66,8 @@ Open `http://127.0.0.1:8000`. The top bar explicitly displays `TEST MODE` vs `GE
 | `POST /runs/{run_id}/stop` | Atomically cancel an `ACTIVE` run (blocks commit & score awards) |
 | `GET /agents` | Return profiles, skills, enforceable permissions, availability & score history |
 | `POST /demo/{scenario}` | Run an isolated fixture for `normal`, `impersonation`, `reviews`, or `bad_work` (local demo mode only) |
+| `POST /agents/{agent_id}/availability` | Toggle an agent online/offline to verify dynamic failover (`calc-1` → `spare-1`) |
+| `GET /health` | Liveness check returning `status`, `model_mode`, and `active_workers` |
 
 ## Reset & Troubleshooting
 - **Reset local operator state:** Delete `agenttrust.db`, `agenttrust.db-wal`, and `agenttrust.db-shm`; restart `uvicorn`.

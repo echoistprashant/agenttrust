@@ -317,7 +317,7 @@
      - Invalid JSON on both calls raises `ModelSchemaError` (no silent fallback).
      - `429` triggers bounded retry and raises `ModelRateLimitError` when exhausted.
      - Timeout raises `ModelTimeoutError` visibly.
-  2. Manually run **one** live smoke check with `AGENTTRUST_MODEL_MODE=gemini` and your real key to verify `gemini-2.5-flash` returns a valid `ScoutPlan` JSON. (Record the exact model name and latency.)
+  2. Manually run **one** live smoke check with `AGENTTRUST_MODEL_MODE=gemini` and your real key to verify `gemini-3.5-flash-lite` returns a valid `ScoutPlan` JSON. (Record the exact model name and latency.)
 - **Senior Note:** Testing the live API *here* (Step 19) catches model-name/quota/key issues early instead of debugging them through FastAPI + UI at Step 28.
 - **Verification Gate:** `pytest tests/test_model_adapter.py -q` passes offline, and your manual live smoke test prints a valid `ScoutPlan`.
 
@@ -450,7 +450,7 @@
      - Change budget to `1900` → `NO_MATCH`.
      - Trigger `impersonation`, `reviews`, and `bad_work` → verify both badges, score deltas, and expandable signed envelopes.
      - Start a run and press **Stop** → confirm `CANCELLED`, no final answer, `0` new points.
-  3. Switch `.env` to `AGENTTRUST_MODEL_MODE=gemini`, restart server, confirm badge switches to `GEMINI (gemini-2.5-flash)`, and run **one** live normal run + inspect timeline.
+  3. Switch `.env` to `AGENTTRUST_MODEL_MODE=gemini`, restart server, confirm badge switches to `GEMINI (gemini-3.5-flash-lite)`, and run **one** live normal run + inspect timeline.
 - **Senior Note:** Keep the live UI check crisp and deliberate — don't spam the free-tier API in a tight loop.
 - **Verification Gate:** Every button and boundary state works reliably in both modes with zero unhandled server exceptions or console errors.
 

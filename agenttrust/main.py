@@ -19,9 +19,9 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
 
-from agenttrust.config import POLICY
+from agenttrust.config import POLICY, PolicyConfig
 from agenttrust.identity import Keyring
 from agenttrust.model import get_model_adapter
 from agenttrust.pricing import Quote, QuoteRequest, load_fixture
@@ -40,23 +40,33 @@ class CreateRunBody(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    quantity: int = Field(gt=0)
-    deadline_days: int = Field(gt=0)
-    budget: int = Field(gt=0)
-    quotes: list[Quote] | None = Field(default=None, max_length=POLICY.max_quotes_per_run)
+    quantity: StrictInt = Field(gt=0)
+    deadline_days: StrictInt = Field(gt=0)
+    budget: StrictInt = Field(gt=0)
+    quotes: list[Quote] | None = Field(default=None, min_length=1, max_length=POLICY.max_quotes_per_run)
+
+    @model_validator(mode="after")
+    def _check_unique_quote_ids(self) -> "CreateRunBody":
+        if self.quotes is not None:
+            seen: set[str] = set()
+            for q in self.quotes:
+                if q.quote_id in seen:
+                    raise ValueError(f"Duplicate quote_id detected: {q.quote_id!r}")
+                seen.add(q.quote_id)
+        return self
 
 
 class AgentAvailabilityBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    available: bool
+    available: StrictBool
 
 
 class AppState:
     """Container holding live control-plane dependencies for the process."""
 
-    def __init__(self, db_path: str | Path = DEFAULT_DB) -> None:
-        self.policy = POLICY
+    def __init__(self, db_path: str | Path = DEFAULT_DB, policy: PolicyConfig | None = None) -> None:
+        self.policy = policy or POLICY
         self.store = Store(db_path)
         self.keyring = Keyring()
         for card in build_seed_agents(self.keyring):
@@ -90,8 +100,8 @@ class AppState:
             return self.demo_reports.get(run_id)
 
 
-def create_app(db_path: str | Path = DEFAULT_DB) -> FastAPI:
-    state = AppState(db_path=db_path)
+def create_app(db_path: str | Path = DEFAULT_DB, policy: PolicyConfig | None = None) -> FastAPI:
+    state = AppState(db_path=db_path, policy=policy)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):

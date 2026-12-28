@@ -7,11 +7,15 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from agenttrust.config import PolicyConfig
 from agenttrust.main import create_app
 
 
 def test_api_routes_end_to_end(tmp_path: Path) -> None:
-    app = create_app(db_path=tmp_path / "api.db")
+    app = create_app(
+        db_path=tmp_path / "api.db",
+        policy=PolicyConfig(model_mode="test", demo_mode=True),
+    )
     client = TestClient(app)
 
     # Static UI
@@ -69,3 +73,30 @@ def test_api_routes_end_to_end(tmp_path: Path) -> None:
     assert r_stop.status_code == 200
     assert r_stop.json()["stopped"] is False
     assert r_stop.json()["status"] == "COMPLETED"
+
+
+def test_api_strict_validation_and_duplicate_empty_quotes(tmp_path: Path) -> None:
+    app = create_app(
+        db_path=tmp_path / "val.db",
+        policy=PolicyConfig(model_mode="test", demo_mode=False),
+    )
+    client = TestClient(app)
+
+    # Empty quotes list -> 422
+    assert client.post("/runs", json={"quantity": 100, "deadline_days": 4, "budget": 2200, "quotes": []}).status_code == 422
+
+    # Duplicate quote_ids -> 422
+    dup_quotes = [
+        {"quote_id": "X1", "pack_size": 10, "price_per_pack": 100, "delivery_fee": 0, "days": 2},
+        {"quote_id": "X1", "pack_size": 12, "price_per_pack": 120, "delivery_fee": 0, "days": 2},
+    ]
+    assert client.post("/runs", json={"quantity": 100, "deadline_days": 4, "budget": 2200, "quotes": dup_quotes}).status_code == 422
+
+    # Strict types: bool / string rejected
+    assert client.post("/runs", json={"quantity": True, "deadline_days": 4, "budget": 2200}).status_code == 422
+    assert client.post("/runs", json={"quantity": "100", "deadline_days": 4, "budget": 2200}).status_code == 422
+    assert client.post("/agents/calc-1/availability", json={"available": "yes"}).status_code == 422
+    assert client.post("/agents/calc-1/availability", json={"available": 1}).status_code == 422
+
+    # Demo disabled -> 403
+    assert client.post("/demo/normal").status_code == 403
