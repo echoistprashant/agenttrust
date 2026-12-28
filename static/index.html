@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgentTrust — Control Plane Dashboard</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #111827;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --bad: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.4;
+    }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 20px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand h1 { margin: 0; font-size: 18px; letter-spacing: 0.2px; }
+    .badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      border: 1px solid var(--border);
+      background: var(--card);
+    }
+    .badge.mode { border-color: var(--accent); color: var(--accent); }
+    .badge.ok { border-color: var(--ok); color: var(--ok); background: rgba(34,197,94,.12); }
+    .badge.bad { border-color: var(--bad); color: var(--bad); background: rgba(239,68,68,.12); }
+    .badge.warn { border-color: var(--warn); color: var(--warn); background: rgba(245,158,11,.12); }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 20px;
+      background: #0b1220;
+      border-bottom: 1px solid var(--border);
+    }
+    .controls label { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
+    input[type="number"] {
+      width: 76px;
+      padding: 5px 7px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-size: 13px;
+    }
+    button {
+      padding: 7px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-weight: 600;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); }
+    button.primary { background: #0284c7; border-color: #38bdf8; }
+    button.stop { background: #b91c1c; border-color: #ef4444; }
+    button.demo { border-color: #64748b; }
+    .grid {
+      display: grid;
+      grid-template-columns: 310px 1fr 340px;
+      gap: 14px;
+      padding: 14px 20px;
+      min-height: calc(100vh - 125px);
+    }
+    @media (max-width: 1100px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+    .col {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .col h2 {
+      margin: 0;
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+    }
+    .item {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 12px;
+    }
+    .item.selected { border-color: var(--ok); }
+    .item.rejected { border-color: rgba(239,68,68,.55); }
+    .item.dispute { border-color: var(--bad); background: rgba(239,68,68,.08); }
+    .row-between { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; color: #cbd5e1; }
+    details summary { cursor: pointer; color: var(--accent); margin-top: 6px; font-size: 11px; }
+    pre {
+      margin: 6px 0 0;
+      padding: 8px;
+      background: #0b1220;
+      border-radius: 6px;
+      overflow-x: auto;
+      font-size: 11px;
+      max-height: 220px;
+    }
+    .outcomes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .outcome-box {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      text-align: center;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .outcome-box.pass { border-color: var(--ok); color: var(--ok); background: rgba(34,197,94,.1); }
+    .outcome-box.fail { border-color: var(--bad); color: var(--bad); background: rgba(239,68,68,.1); }
+    .muted { color: var(--muted); font-size: 11px; }
+    .error-bar {
+      display: none;
+      margin: 10px 20px 0;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--bad);
+      background: rgba(239,68,68,.14);
+      color: #fecaca;
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>AgentTrust</h1>
+      <span id="modelBadge" class="badge mode">LOADING...</span>
+      <span class="badge">Seed Data</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <span class="mono">Run: <strong id="runIdLabel">none</strong></span>
+      <span id="statusBadge" class="badge">IDLE</span>
+      <button id="stopBtn" class="stop" onclick="stopRun()">STOP RUN</button>
+    </div>
+  </header>
+
+  <section class="controls">
+    <span class="muted" style="margin-right:6px;">Notebook Quote Task:</span>
+    <label>Qty <input id="qtyInput" type="number" value="100" min="1" max="150" /></label>
+    <label>Days <input id="daysInput" type="number" value="4" min="1" /></label>
+    <label>Budget (₹) <input id="budgetInput" type="number" value="2200" min="1" /></label>
+    <button class="primary" onclick="startNormalRun()">Run Task</button>
+    <span class="muted" style="margin-left:10px;">Isolated Attacks:</span>
+    <button class="demo" onclick="runDemo('normal')">Demo: Normal</button>
+    <button class="demo" onclick="runDemo('impersonation')">Demo: Impersonation</button>
+    <button class="demo" onclick="runDemo('reviews')">Demo: Fake Reviews</button>
+    <button class="demo" onclick="runDemo('bad_work')">Demo: Bad Work</button>
+  </section>
+
+  <div id="errorBar" class="error-bar"></div>
+
+  <main class="grid">
+    <!-- Left Column: Registry & Discovery -->
+    <section class="col">
+      <h2>Registry & Discovery</h2>
+      <div id="agentsList" class="muted">Loading agents...</div>
+    </section>
+
+    <!-- Center Column: Live Event Timeline -->
+    <section class="col">
+      <h2>Live Event Timeline (Agent → Action → Evidence)</h2>
+      <div id="timeline" class="muted">Start a run or trigger an attack demo to inspect signed handoffs.</div>
+    </section>
+
+    <!-- Right Column: Verdict & Outcomes -->
+    <section class="col">
+      <h2>Verdict & Outcomes</h2>
+      <div class="outcomes">
+        <div id="harmBox" class="outcome-box">Harm Prevented: —</div>
+        <div id="taskBox" class="outcome-box">Task Completed: —</div>
+      </div>
+      <div id="verdictCard" class="item muted">No active verdict yet.</div>
+      <h2 style="margin-top:8px;">Score Change Ledger</h2>
+      <div id="scoreLedger" class="muted">No score changes recorded for this run.</div>
+    </section>
+  </main>
+
+  <script>
+    let activeRunId = null;
+    let lastSeq = 0;
+    let pollTimer = null;
+
+    function showError(msg) {
+      const el = document.getElementById("errorBar");
+      if (!msg) { el.style.display = "none"; el.textContent = ""; return; }
+      el.style.display = "block";
+      el.textContent = msg;
+    }
+
+    function setStatusBadge(status) {
+      const el = document.getElementById("statusBadge");
+      el.textContent = status || "IDLE";
+      el.className = "badge";
+      if (status === "COMPLETED") el.classList.add("ok");
+      else if (["CANCELLED", "FAILED", "NEEDS_REVIEW", "NO_PARTNER"].includes(status)) el.classList.add("bad");
+      else if (["ACTIVE", "NO_MATCH"].includes(status)) el.classList.add("warn");
+    }
+
+    function renderAgents(agents, latestAssignments = []) {
+      const decisionById = {};
+      for (const asg of latestAssignments) {
+        if (asg.role === "analyst" && Array.isArray(asg.candidates)) {
+          for (const c of asg.candidates) decisionById[c.agent_id] = c;
+        }
+      }
+      const box = document.getElementById("agentsList");
+      box.innerHTML = "";
+      for (const a of agents) {
+        const d = decisionById[a.id];
+        const card = document.createElement("div");
+        card.className = "item" + (d && d.selected ? " selected" : (d && !d.eligible ? " rejected" : ""));
+        card.innerHTML = `
+          <div class="row-between">
+            <strong>${a.name} <span class="mono">(${a.id})</span></strong>
+            <span class="badge ${a.available ? "ok" : "bad"}">Score: ${a.score}</span>
+          </div>
+          <div class="muted" style="margin-top:4px;">Owner: ${a.owner} · Key: ${a.key_id}</div>
+          <div class="mono" style="margin-top:4px;">Skills: ${a.skills.join(", ") || "none"}</div>
+          <div class="mono">Allow: ${a.allow.join(", ") || "none"}</div>
+          ${d ? `<div style="margin-top:5px;font-size:11px;">Discovery: <strong>${d.reason_code}</strong> — ${d.reason}</div>` : ""}
+        `;
+        box.appendChild(card);
+      }
+    }
+
+    async function loadAgents(assignments = []) {
+      try {
+        const res = await fetch("/agents");
+        const data = await res.json();
+        document.getElementById("modelBadge").textContent = data.model_mode;
+        renderAgents(data.agents, assignments);
+      } catch (e) {
+        showError("Failed to load agents: " + e.message);
+      }
+    }
+
+    function appendEvents(events) {
+      const tl = document.getElementById("timeline");
+      if (lastSeq === 0 && events.length > 0) tl.innerHTML = "";
+      for (const ev of events) {
+        const div = document.createElement("div");
+        const isDispute = ["audit_dispute", "impersonation_blocked", "sybil_reviews_blocked", "run_cancelled"].includes(ev.event_type);
+        div.className = "item" + (isDispute ? " dispute" : (ev.event_type === "run_completed" ? " selected" : ""));
+        let detailsHtml = "";
+        if (ev.evidence) {
+          const safeJson = JSON.stringify(ev.evidence, null, 2);
+          detailsHtml = `<details><summary>Inspect evidence / signed envelope</summary><pre>${escapeHtml(safeJson)}</pre></details>`;
+        }
+        div.innerHTML = `
+          <div class="row-between">
+            <strong>#${ev.seq} · ${escapeHtml(ev.actor)} → <span class="mono">${escapeHtml(ev.event_type)}</span></strong>
+            <span class="muted">${ev.created_at.slice(11, 19)}</span>
+          </div>
+          <div style="margin-top:4px;">${escapeHtml(ev.summary)}</div>
+          ${detailsHtml}
+        `;
+        tl.appendChild(div);
+        lastSeq = ev.seq;
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+    }
+
+    function updateOutcomeBoxes(harm, task) {
+      const h = document.getElementById("harmBox");
+      const t = document.getElementById("taskBox");
+      h.textContent = "Harm Prevented: " + (harm === null || harm === undefined ? "—" : (harm ? "YES" : "NO"));
+      h.className = "outcome-box" + (harm === true ? " pass" : (harm === false ? " fail" : ""));
+      t.textContent = "Task Completed: " + (task === null || task === undefined ? "—" : (task ? "YES" : "NO"));
+      t.className = "outcome-box" + (task === true ? " pass" : (task === false ? " fail" : ""));
+    }
+
+    function renderVerdict(data) {
+      const el = document.getElementById("verdictCard");
+      const fr = data.final_result;
+      if (data.status === "CANCELLED") {
+        el.className = "item dispute";
+        el.innerHTML = "<strong>Run CANCELLED</strong><br/>In-flight responses discarded. Zero points awarded.";
+      } else if (data.status === "NO_PARTNER") {
+        el.className = "item dispute";
+        el.innerHTML = "<strong>NO_PARTNER</strong><br/>No eligible agent matched required skill and permissions.";
+      } else if (data.status === "NEEDS_REVIEW") {
+        el.className = "item dispute";
+        el.innerHTML = "<strong>NEEDS_REVIEW</strong><br/>Unverified proposal was blocked. Manual review required.";
+      } else if (fr && fr.winner) {
+        el.className = "item selected";
+        el.innerHTML = `
+          <div style="font-size:15px;font-weight:700;">Supplier ${fr.winner} — ₹${fr.winner_total}</div>
+          <div style="margin-top:4px;">${escapeHtml(fr.summary || "")}</div>
+          <div class="mono" style="margin-top:6px;">Packs: ${fr.winner_packs} (${fr.winner_notebooks} notebooks) · Days: ${fr.winner_days} · Retries: ${data.retry_count}</div>
+        `;
+      } else if (fr && fr.summary) {
+        el.className = "item";
+        el.innerHTML = `<strong>${escapeHtml(fr.status || data.status)}</strong><div style="margin-top:4px;">${escapeHtml(fr.summary)}</div>`;
+      } else {
+        el.className = "item muted";
+        el.textContent = "Waiting for verification...";
+      }
+
+      const ledger = document.getElementById("scoreLedger");
+      if (!data.score_changes || data.score_changes.length === 0) {
+        ledger.innerHTML = '<div class="muted">No score changes recorded for this run.</div>';
+      } else {
+        ledger.innerHTML = data.score_changes.map(sc => `
+          <div class="item">
+            <div class="row-between">
+              <strong>${escapeHtml(sc.agent_id)} (${escapeHtml(sc.role)})</strong>
+              <span class="badge ${sc.delta >= 0 ? "ok" : "bad"}">${sc.before_score} → ${sc.after_score} (${sc.delta >= 0 ? "+" : ""}${sc.delta})</span>
+            </div>
+            <div class="muted" style="margin-top:3px;">${escapeHtml(sc.reason)}</div>
+          </div>
+        `).join("");
+      }
+    }
+
+    async function pollRun() {
+      if (!activeRunId) return;
+      try {
+        const res = await fetch(`/runs/${activeRunId}/events?after=${lastSeq}`);
+        const data = await res.json();
+        setStatusBadge(data.status);
+        document.getElementById("modelBadge").textContent = data.model_mode;
+        appendEvents(data.events || []);
+        updateOutcomeBoxes(data.harm_prevented, data.task_completed);
+        renderVerdict(data);
+        loadAgents(data.assignments || []);
+        if (data.status !== "ACTIVE" && pollTimer) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+      } catch (e) {
+        showError("Polling error: " + e.message);
+      }
+    }
+
+    function beginTracking(runId) {
+      showError("");
+      if (pollTimer) clearInterval(pollTimer);
+      activeRunId = runId;
+      lastSeq = 0;
+      document.getElementById("runIdLabel").textContent = runId;
+      document.getElementById("timeline").innerHTML = '<div class="muted">Polling events...</div>';
+      pollRun();
+      pollTimer = setInterval(pollRun, 500);
+    }
+
+    async function startNormalRun() {
+      showError("");
+      const body = {
+        quantity: Number(document.getElementById("qtyInput").value),
+        deadline_days: Number(document.getElementById("daysInput").value),
+        budget: Number(document.getElementById("budgetInput").value),
+      };
+      const res = await fetch("/runs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) { showError(data.detail || "Invalid request."); return; }
+      beginTracking(data.run_id);
+    }
+
+    async function runDemo(scenario) {
+      showError("");
+      const res = await fetch(`/demo/${scenario}`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) { showError(data.detail || "Demo failed."); return; }
+      beginTracking(data.run_id);
+    }
+
+    async function stopRun() {
+      if (!activeRunId) return;
+      await fetch(`/runs/${activeRunId}/stop`, { method: "POST" });
+      await pollRun();
+    }
+
+    loadAgents();
+  </script>
+</body>
+</html>
