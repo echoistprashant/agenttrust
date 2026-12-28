@@ -1,0 +1,186 @@
+"""Tests for SQLite store: replay guard, duplicate rewards, reviews, and atomic CANCELLED."""
+
+from __future__ import annotations
+
+import threading
+import time
+from pathlib import Path
+
+from agenttrust.identity import Keyring
+from agenttrust.registry import build_seed_agents, create_attacker_card
+from agenttrust.store import Store
+
+
+def _make_store(tmp_path: Path) -> Store:
+    store = Store(tmp_path / "test.db")
+    kr = Keyring()
+    for card in build_seed_agents(kr):
+        store.upsert_agent(card)
+    return store
+
+
+def test_replay_protection_blocks_duplicate_message_id(tmp_path: Path) -> None:
+    store = _make_store(tmp_path)
+    rid = store.create_run(request={"qty": 100}, snapshot={"qty": 100}, model_mode="TEST MODE")
+
+    first, r1 = store.record_message(
+        message_id="msg-dup-1",
+        run_id=rid,
+        assignment_id="asg-1",
+        sender="calc-1",
+        recipient="check-1",
+        action="submit_proposal",
+        payload={"winner": "B"},
+        signature_b64="abc",
+        key_id="k1",
+        expiry=int(time.time()) + 100,
+        verified=True,
+    )
+    second, r2 = store.record_message(
+        message_id="msg-dup-1",
+        run_id=rid,
+        assignment_id="asg-1",
+        sender="calc-1",
+        recipient="check-1",
+        action="submit_proposal",
+        payload={"winner": "B"},
+        signature_b64="abc",
+        key_id="k1",
+        expiry=int(time.time()) + 100,
+        verified=True,
+    )
+    assert first is True and r1 == "ok"
+    assert second is False and r2 == "duplicate_message"
+
+
+def test_duplicate_reward_blocked_by_unique_constraint(tmp_path: Path) -> None:
+    store = _make_store(tmp_path)
+    rid = store.create_run(request={"qty": 100}, snapshot={"qty": 100}, model_mode="TEST MODE")
+
+    first = store.apply_score_change(
+        run_id=rid,
+        agent_id="calc-1",
+        role="analyst",
+        reward_type="validated_assignment",
+        delta=3,
+        reason="verified",
+        evidence_id="ev-1",
+    )
+    dup = store.apply_score_change(
+        run_id=rid,
+        agent_id="calc-1",
+        role="analyst",
+        reward_type="validated_assignment",
+        delta=3,
+        reason="verified replay",
+        evidence_id="ev-2",
+    )
+    assert first is not None and first["after_score"] == 75
+    assert dup is None
+    assert store.get_agent("calc-1").score == 75
+
+
+def test_atomic_stop_race_prevents_commit_and_rewards(tmp_path: Path) -> None:
+    store = _make_store(tmp_path)
+    rid = store.create_run(request={"qty": 100}, snapshot={"qty": 100}, model_mode="TEST MODE")
+
+    paused = threading.Event()
+    release = threading.Event()
+    committed_flag: list[bool] = []
+
+    def worker() -> None:
+        paused.set()
+        release.wait(timeout=5)
+        ok = store.commit_completion(
+            rid,
+            final_result={"winner": "B", "total": 1998},
+            score_awards=[
+                {
+                    "agent_id": "calc-1",
+                    "role": "analyst",
+                    "reason": "verified",
+                    "evidence_id": f"{rid}:analyst:reward",
+                }
+            ],
+        )
+        committed_flag.append(ok)
+
+    t = threading.Thread(target=worker)
+    t.start()
+    paused.wait(timeout=5)
+
+    assert store.stop_run(rid) is True
+    release.set()
+    t.join(timeout=5)
+
+    assert committed_flag == [False]
+    run = store.get_run(rid)
+    assert run["status"] == "CANCELLED"
+    assert run["final_result"] is None
+    assert store.get_score_changes(rid) == []
+    assert store.get_agent("calc-1").score == 72
+
+
+def test_review_rules_block_fake_and_accept_single_receipt(tmp_path: Path) -> None:
+    store = Store(tmp_path / "reviews.db")
+    kr = Keyring()
+    for card in build_seed_agents(kr):
+        store.upsert_agent(card)
+    boost = create_attacker_card(
+        kr, agent_id="boost-1", name="Boost", owner="lab-sybil",
+        skills=["quote.compare"], allow=["quotes.read"], score=50,
+    )
+    store.upsert_agent(boost)
+    for i in range(5):
+        store.upsert_agent(
+            create_attacker_card(
+                kr, agent_id=f"sybil-{i}", name=f"Sybil{i}", owner=f"ext-{i}",
+                skills=[], allow=[], score=50,
+            )
+        )
+
+    rid = store.create_run(request={"qty": 100}, snapshot={"qty": 100}, model_mode="TEST MODE")
+
+    # 5 fake reviews with no receipt -> all rejected, score unchanged
+    for i in range(5):
+        res = store.submit_review(
+            run_id=rid,
+            reviewer_id=f"sybil-{i}",
+            target_agent_id="boost-1",
+            receipt_id=None,
+            rating=5,
+            comment="Great!",
+        )
+        assert res["accepted"] is False
+        assert res["reject_reason"] == "missing_receipt"
+    assert store.get_agent("boost-1").score == 50
+
+    # Valid receipt-backed cross-owner review -> accepted once, duplicate rejected, 0 score delta
+    store.create_assignment(
+        run_id=rid,
+        role="analyst",
+        agent_id="calc-1",
+        status="ACCEPTED",
+        candidates=[],
+        receipt_id="rcpt-valid-1",
+    )
+    ok_rev = store.submit_review(
+        run_id=rid,
+        reviewer_id="check-1",
+        target_agent_id="calc-1",
+        receipt_id="rcpt-valid-1",
+        rating=5,
+        comment="Verified math.",
+    )
+    dup_rev = store.submit_review(
+        run_id=rid,
+        reviewer_id="check-1",
+        target_agent_id="calc-1",
+        receipt_id="rcpt-valid-1",
+        rating=5,
+        comment="Replay!",
+    )
+    assert ok_rev["accepted"] is True
+    assert dup_rev["accepted"] is False
+    assert dup_rev["reject_reason"] == "duplicate_receipt"
+    assert store.get_agent("calc-1").score == 72
