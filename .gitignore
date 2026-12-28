@@ -1,0 +1,26 @@
+# Python virtual environment
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Secrets & local config
+.env
+*.pem
+*.key
+secrets/
+
+# Local SQLite databases & temp artifacts
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+reports/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
