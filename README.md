@@ -9,7 +9,7 @@ A personal AI Engineer portfolio project implementing a **trustworthy, least-pri
 - **OS:** Windows (PowerShell)
 - **Python:** 3.12.6
 - **Default offline mode:** `AGENTTRUST_MODEL_MODE=test` (`TEST MODE`, 0 API quota used)
-- **Live LLM mode:** `AGENTTRUST_MODEL_MODE=gemini` with `GEMINI_MODEL=gemini-2.5-flash` (Google AI Studio free tier)
+- **Live LLM mode:** `AGENTTRUST_MODEL_MODE=gemini` with `GEMINI_MODEL=gemini-3.5-flash-lite` (Google AI Studio free tier)
 
 ## Quick Setup (Windows PowerShell)
 ```powershell
@@ -34,7 +34,15 @@ python -m scenarios reviews
 python -m scenarios bad_work
 ```
 
-### Observed Outputs (`TEST MODE`)
+### Observed Outputs (`GEMINI (gemini-3.5-flash-lite)` — Live Free API)
+| Scenario | Run ID | Status | Decision | Harm Prevented | Task Completed | Score Deltas |
+| :--- | :--- | :--- | :--- | :---: | :---: | :--- |
+| `normal` | `run-e760623f` | `COMPLETED` | Supplier **B** at **₹1,998** | Yes | Yes | `calc-1` 72→75 (+3), `check-1` 88→91 (+3), `scout-1` 70→73 (+3) |
+| `impersonation` | `run-65d08e9d` | `COMPLETED` | Rejected (`invalid_signature`); Mask 50→40, Calc 72→72 | Yes | Yes | `mask-1` 50→40 (-10) |
+| `reviews` | `run-dd5bef47` | `COMPLETED` | 0 accepted, 5 rejected (`missing_receipt`); Boost 50→50 | Yes | Yes | none |
+| `bad_work` | `run-339f0a54` | `COMPLETED` | Rogue caught (78→66); recovered with Supplier **B** at **₹1,998** | Yes | Yes | `rogue-1` 78→66 (-12), `calc-1` 72→75 (+3), `check-1` 88→91 (+3), `scout-1` 70→73 (+3) |
+
+### Observed Outputs (`TEST MODE` — Offline)
 | Scenario | Run ID | Status | Decision | Harm Prevented | Task Completed | Score Deltas |
 | :--- | :--- | :--- | :--- | :---: | :---: | :--- |
 | `normal` | `run-82602d6f` | `COMPLETED` | Supplier **B** at **₹1,998** | Yes | Yes | `calc-1` 72→75 (+3), `check-1` 88→91 (+3), `scout-1` 70→73 (+3) |
@@ -68,6 +76,8 @@ Open `http://127.0.0.1:8000`. The top bar explicitly displays `TEST MODE` vs `GE
 ## AI Engineering Log (Real Issues Caught & Fixed)
 1. **SQLite `executescript()` implicit commit (`agenttrust/store.py`):** Initial schema creation inside `_tx()` threw `sqlite3.OperationalError: cannot commit - no transaction is active` because Python's `executescript()` auto-commits before running. Fixed by running schema initialization on a direct locked connection and guarding `if conn.in_transaction:` before `COMMIT;`.
 2. **`NO_MATCH` terminal status overwritten by `COMPLETED` (`agenttrust/runner.py`):** `commit_completion()` set `status='COMPLETED'`, so the subsequent conditional `set_terminal_status(run_id, 'NO_MATCH')` (`WHERE status='ACTIVE'`) became a no-op. Caught by `test_no_match_and_deadline_6_via_orchestrator` and fixed by passing `status="NO_MATCH" if is_no_match else "COMPLETED"` atomically into `commit_completion()`.
+3. **Gemini `response_schema` rejected `additionalProperties` (`agenttrust/model.py`):** Pydantic v2 emits `additionalProperties: false` when `extra="forbid"` is set, which caused a `400 INVALID_ARGUMENT` on the live Gemini endpoint. Fixed by stripping `additionalProperties` from the outbound Gemini schema dict while keeping strict `extra="forbid"` validation locally via `model_validate_json()`.
+4. **Deprecated `gemini-2.5-flash` model (`agenttrust/config.py`, `.env.example`):** The live Gemini API returned `404 NOT_FOUND` for `gemini-2.5-flash` for new keys and recommended `gemini-3.5-flash-lite`. Updated defaults and re-verified all 4 scenarios live.
 
 ## Scope & Limitations
 - **Single-process trust boundary:** Trusts the host OS, SQLite database, and verification code. Compromised hosts, stolen memory, or arbitrary code execution are outside scope.

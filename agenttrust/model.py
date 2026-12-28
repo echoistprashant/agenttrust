@@ -136,6 +136,24 @@ def _is_timeout_error(exc: Exception) -> bool:
     return isinstance(exc, TimeoutError) or "timeout" in msg or "timed out" in msg
 
 
+def _strip_additional_properties(node: Any) -> Any:
+    """Remove JSON Schema `additionalProperties` keys unsupported by Gemini `response_schema`."""
+    if isinstance(node, dict):
+        return {
+            k: _strip_additional_properties(v)
+            for k, v in node.items()
+            if k != "additionalProperties"
+        }
+    if isinstance(node, list):
+        return [_strip_additional_properties(item) for item in node]
+    return node
+
+
+def _gemini_schema(schema_cls: Type[BaseModel]) -> dict[str, Any]:
+    """Produce a Gemini-compatible schema dict while keeping local Pydantic `extra='forbid'`."""
+    return _strip_additional_properties(schema_cls.model_json_schema())
+
+
 class GeminiAdapter:
     """Google Gemini Free API adapter using the official `google-genai` SDK."""
 
@@ -143,7 +161,7 @@ class GeminiAdapter:
         self,
         *,
         api_key: str,
-        model_name: str = "gemini-2.5-flash",
+        model_name: str = "gemini-3.5-flash-lite",
         timeout_s: float = 30.0,
         max_repair_attempts: int = 1,
         max_rate_limit_retries: int = 2,
@@ -180,7 +198,7 @@ class GeminiAdapter:
                     config=types.GenerateContentConfig(
                         temperature=0,
                         response_mime_type="application/json",
-                        response_schema=schema_cls,
+                        response_schema=_gemini_schema(schema_cls),
                     ),
                 )
                 return response.text or ""

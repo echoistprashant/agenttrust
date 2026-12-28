@@ -50,7 +50,7 @@ class PolicyConfig:
     # Runtime / model backend settings
     model_mode: ModelMode = "test"
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     gemini_timeout_s: float = 30.0
     host: str = "127.0.0.1"
     port: int = 8000
@@ -85,7 +85,7 @@ def load_policy() -> PolicyConfig:
     return PolicyConfig(
         model_mode=raw_mode,  # type: ignore[arg-type]
         gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
-        gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip(),
+        gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip(),
         host=os.getenv("AGENTTRUST_HOST", "127.0.0.1").strip(),
         port=int(os.getenv("AGENTTRUST_PORT", "8000")),
         demo_mode=_parse_bool(os.getenv("AGENTTRUST_DEMO_MODE"), default=True),
