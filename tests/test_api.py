@@ -1,0 +1,66 @@
+"""FastAPI route smoke tests using TestClient (offline TEST MODE)."""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from agenttrust.main import create_app
+
+
+def test_api_routes_end_to_end(tmp_path: Path) -> None:
+    app = create_app(db_path=tmp_path / "api.db")
+    client = TestClient(app)
+
+    # Static UI
+    r_ui = client.get("/")
+    assert r_ui.status_code == 200
+    assert "AgentTrust" in r_ui.text
+
+    # Agents
+    r_agents = client.get("/agents")
+    assert r_agents.status_code == 200
+    data = r_agents.json()
+    assert data["model_mode"] == "TEST MODE"
+    assert len(data["agents"]) == 4
+
+    # Create run & poll to completion
+    r_run = client.post("/runs", json={"quantity": 100, "deadline_days": 4, "budget": 2200})
+    assert r_run.status_code == 200
+    rid = r_run.json()["run_id"]
+
+    status = "ACTIVE"
+    ev_data = {}
+    for _ in range(40):
+        r_ev = client.get(f"/runs/{rid}/events?after=0")
+        assert r_ev.status_code == 200
+        ev_data = r_ev.json()
+        status = ev_data["status"]
+        if status != "ACTIVE":
+            break
+        time.sleep(0.05)
+
+    assert status == "COMPLETED"
+    assert ev_data["final_result"]["winner"] == "B"
+    assert ev_data["final_result"]["winner_total"] == 1998
+
+    # Demo bad_work isolated scenario
+    r_demo = client.post("/demo/bad_work")
+    assert r_demo.status_code == 200
+    demo_rid = r_demo.json()["run_id"]
+    r_dev = client.get(f"/runs/{demo_rid}/events?after=0")
+    assert r_dev.status_code == 200
+    assert r_dev.json()["harm_prevented"] is True
+    assert r_dev.json()["task_completed"] is True
+    assert r_dev.json()["final_result"]["winner"] == "B"
+
+    # Unknown demo scenario -> 404
+    assert client.post("/demo/nonexistent").status_code == 404
+
+    # Stop on already completed run -> stopped=False, stays COMPLETED
+    r_stop = client.post(f"/runs/{rid}/stop")
+    assert r_stop.status_code == 200
+    assert r_stop.json()["stopped"] is False
+    assert r_stop.json()["status"] == "COMPLETED"
