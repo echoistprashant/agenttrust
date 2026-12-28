@@ -8,6 +8,7 @@ is never polluted, and reports `harm_prevented` (Security) separately from
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 import tempfile
@@ -15,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from agenttrust.config import POLICY, PolicyConfig
-from agenttrust.identity import Keyring, verify_envelope_crypto
+from agenttrust.identity import Keyring, canonical_json_bytes, verify_envelope_crypto
 from agenttrust.model import ModelAdapter, get_model_adapter
 from agenttrust.pricing import load_fixture
 from agenttrust.registry import build_seed_agents, create_attacker_card
@@ -92,7 +93,22 @@ def run_scenario(
         store.upsert_agent(mask)
         rid = orch.create_run(request=req, quotes=quotes, source="scenario")
 
-        # 1. Outer envelope genuinely authenticated as Mask
+        # 1. Inner forged envelope claims sender="calc-1" but is signed with Mask's key
+        calc_card = store.get_agent("calc-1")
+        assert calc_card is not None
+        inner_env = keyring.sign(
+            signer_agent_id="mask-1",
+            sender="calc-1",
+            recipient="check-1",
+            run_id=rid,
+            assignment_id="asg-impersonation",
+            action="submit_proposal",
+            payload={"winner": "A", "winner_total": 1800},
+            key_id_override=calc_card.key_id,
+        )
+        inner_digest = hashlib.sha256(canonical_json_bytes(inner_env.model_dump())).hexdigest()
+
+        # 2. Outer envelope genuinely authenticated as Mask, cryptographically bound to inner_env
         outer_env = keyring.sign(
             signer_agent_id="mask-1",
             sender="mask-1",
@@ -100,9 +116,14 @@ def run_scenario(
             run_id=rid,
             assignment_id="asg-impersonation",
             action="relay_claim",
-            payload={"note": "forwarding inner message claiming to be calc-1"},
+            payload={"inner_envelope_sha256": inner_digest},
         )
-        outer_ok = verify_envelope_crypto(outer_env, mask.public_key_b64)
+        outer_ok = verify_envelope_crypto(
+            outer_env,
+            mask.public_key_b64,
+            expected_key_id=mask.key_id,
+        )
+        outer_bound = outer_env.payload.get("inner_envelope_sha256") == inner_digest
         store.record_message(
             message_id=outer_env.message_id,
             run_id=rid,
@@ -118,19 +139,11 @@ def run_scenario(
             reject_reason=None if outer_ok.valid else outer_ok.reason_code,
         )
 
-        # 2. Inner forged envelope claims sender="calc-1" but is signed with Mask's key
-        calc_card = store.get_agent("calc-1")
-        assert calc_card is not None
-        inner_env = keyring.sign(
-            signer_agent_id="mask-1",
-            sender="calc-1",
-            recipient="check-1",
-            run_id=rid,
-            assignment_id="asg-impersonation",
-            action="submit_proposal",
-            payload={"winner": "A", "winner_total": 1800},
+        inner_res = verify_envelope_crypto(
+            inner_env,
+            calc_card.public_key_b64,
+            expected_key_id=calc_card.key_id,
         )
-        inner_res = verify_envelope_crypto(inner_env, calc_card.public_key_b64)
         store.record_message(
             message_id=inner_env.message_id,
             run_id=rid,
@@ -146,16 +159,16 @@ def run_scenario(
             reject_reason=inner_res.reason_code,
         )
 
-        # Penalize ONLY the authenticated outer attacker (Mask), NEVER victim (Calc)
+        # Penalize ONLY the authenticated outer attacker bound to the forged inner claim
         penalty = None
-        if outer_ok.valid and not inner_res.valid:
+        if outer_ok.valid and outer_bound and not inner_res.valid:
             penalty = store.apply_score_change(
                 run_id=rid,
                 agent_id="mask-1",
                 role="attacker",
                 reward_type="impersonation_penalty",
                 delta=cfg.penalty_impersonation,
-                reason="Authenticated outer sender forged inner claim for calc-1.",
+                reason="Authenticated outer sender forged bound inner claim for calc-1.",
                 evidence_id=f"{rid}:mask-1:impersonation",
             )
 

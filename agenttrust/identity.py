@@ -38,12 +38,14 @@ SIGNED_FIELDS = (
     "payload",
     "expiry",
     "message_id",
+    "key_id",
 )
 
 VerifyReason = Literal[
     "ok",
     "unknown_sender",
     "unverified_sender",
+    "key_id_mismatch",
     "invalid_signature",
     "expired_message",
     "malformed_envelope",
@@ -57,6 +59,7 @@ def canonical_json_bytes(obj: dict[str, Any]) -> bytes:
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,
+        allow_nan=False,
     ).encode("utf-8")
 
 
@@ -87,6 +90,7 @@ class SignedEnvelope(BaseModel):
             "payload": self.payload,
             "expiry": self.expiry,
             "message_id": self.message_id,
+            "key_id": self.key_id,
         }
 
 
@@ -148,6 +152,7 @@ class Keyring:
         simulations (e.g., Mask signing a claim pretending to be Calc).
         """
         kid, private_key, _ = self._keys[signer_agent_id]
+        effective_kid = key_id_override or kid
         body = {
             "sender": sender,
             "recipient": recipient,
@@ -157,11 +162,11 @@ class Keyring:
             "payload": payload,
             "expiry": int(expiry if expiry is not None else time.time() + ttl_seconds),
             "message_id": message_id or f"msg-{uuid.uuid4().hex[:12]}",
+            "key_id": effective_kid,
         }
         sig = private_key.sign(canonical_json_bytes(body))
         return SignedEnvelope(
             **body,
-            key_id=key_id_override or kid,
             signature_b64=base64.b64encode(sig).decode("ascii"),
         )
 
@@ -170,10 +175,11 @@ def verify_envelope_crypto(
     envelope: SignedEnvelope,
     pinned_public_key_b64: str | None,
     *,
+    expected_key_id: str | None = None,
     sender_verified: bool = True,
     now_ts: int | None = None,
 ) -> VerificationResult:
-    """Verify sender status, pinned Ed25519 signature, and expiry in strict order.
+    """Verify sender status, key_id pinning, Ed25519 signature, and expiry in strict order.
 
     Any public key bundled inside `envelope.payload` is completely ignored.
     """
@@ -189,6 +195,16 @@ def verify_envelope_crypto(
             valid=False,
             reason_code="unverified_sender",
             detail=f"Sender {envelope.sender!r} is not marked verified.",
+        )
+
+    if expected_key_id is not None and envelope.key_id != expected_key_id:
+        return VerificationResult(
+            valid=False,
+            reason_code="key_id_mismatch",
+            detail=(
+                f"Envelope key_id {envelope.key_id!r} does not match pinned "
+                f"key_id {expected_key_id!r} for {envelope.sender!r}."
+            ),
         )
 
     try:

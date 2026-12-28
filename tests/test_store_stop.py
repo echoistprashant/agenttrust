@@ -184,3 +184,62 @@ def test_review_rules_block_fake_and_accept_single_receipt(tmp_path: Path) -> No
     assert dup_rev["accepted"] is False
     assert dup_rev["reject_reason"] == "duplicate_receipt"
     assert store.get_agent("calc-1").score == 72
+
+    # Out-of-range rating rejected
+    bad_rating = store.submit_review(
+        run_id=rid, reviewer_id="check-1", target_agent_id="calc-1",
+        receipt_id="rcpt-valid-1", rating=9, comment="invalid",
+    )
+    assert bad_rating["accepted"] is False
+    assert bad_rating["reject_reason"] == "invalid_rating"
+
+
+def test_rejected_message_cannot_squat_on_legit_message_id(tmp_path: Path) -> None:
+    store = _make_store(tmp_path)
+    rid = store.create_run(request={"qty": 100}, snapshot={"qty": 100}, model_mode="TEST MODE")
+
+    # Attacker sends unverified message using victim's future message_id
+    store.record_message(
+        message_id="msg-shared-1", run_id=rid, assignment_id="asg-1",
+        sender="calc-1", recipient="check-1", action="submit_proposal",
+        payload={"evil": True}, signature_b64="bad", key_id="k1",
+        expiry=int(time.time()) + 100, verified=False, reject_reason="invalid_signature",
+    )
+    # Victim's legitimate message with same ID still succeeds!
+    ok, reason = store.record_message(
+        message_id="msg-shared-1", run_id=rid, assignment_id="asg-1",
+        sender="calc-1", recipient="check-1", action="submit_proposal",
+        payload={"ok": True}, signature_b64="good", key_id="k1",
+        expiry=int(time.time()) + 100, verified=True,
+    )
+    assert ok is True and reason == "ok"
+
+
+def test_dispute_penalty_blocked_on_cancelled_run(tmp_path: Path) -> None:
+    store = _make_store(tmp_path)
+    rid = store.create_run(request={"qty": 100}, snapshot={"qty": 100}, model_mode="TEST MODE")
+    a1 = store.create_assignment(run_id=rid, role="analyst", agent_id="calc-1", status="ACTIVE", candidates=[])
+    a2 = store.create_assignment(run_id=rid, role="auditor", agent_id="check-1", status="ACTIVE", candidates=[])
+    assert store.stop_run(rid) is True
+    ok, pen = store.record_dispute_and_penalty(
+        run_id=rid, analyst_asg_id=a1, auditor_asg_id=a2,
+        analyst_agent_id="calc-1", delta=-12, reason="late dispute", evidence_id="ev-late",
+    )
+    assert ok is False and pen is None
+    assert store.get_agent("calc-1").score == 72
+
+
+def test_seed_upsert_preserves_score_and_availability(tmp_path: Path) -> None:
+    store = _make_store(tmp_path)
+    rid = store.create_run(request={"qty": 100}, snapshot={"qty": 100}, model_mode="TEST MODE")
+    store.apply_score_change(
+        run_id=rid, agent_id="calc-1", role="analyst",
+        reward_type="validated_assignment", delta=3, reason="ok", evidence_id="ev-pres",
+    )
+    store.set_agent_availability("calc-1", False)
+    kr2 = Keyring()
+    for card in build_seed_agents(kr2):
+        store.upsert_seed_agent_preserve_state(card)
+    calc = store.get_agent("calc-1")
+    assert calc.score == 75
+    assert calc.available is False

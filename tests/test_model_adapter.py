@@ -121,6 +121,17 @@ def test_gemini_adapter_rejects_placeholder_key() -> None:
         GeminiAdapter(api_key="your_gemini_api_key_here")
 
 
+def test_gemini_adapter_does_not_misclassify_generate_error() -> None:
+    from agenttrust.model import ModelError
+
+    bad_client = _fake_client([RuntimeError("400 INVALID_ARGUMENT in generate_content")])
+    adapter = GeminiAdapter(api_key="fake-key", client=bad_client, sleep_fn=lambda _: None)
+    with pytest.raises(ModelError) as exc_info:
+        adapter.generate_structured(role="scout", prompt="test", schema_cls=ScoutPlan)
+    assert not isinstance(exc_info.value, ModelRateLimitError)
+    assert bad_client.models.calls == 1
+
+
 def test_calc_agent_enforces_permission_gate() -> None:
     kr = Keyring()
     agents = build_seed_agents(kr)

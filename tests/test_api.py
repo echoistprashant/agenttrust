@@ -19,6 +19,11 @@ def test_api_routes_end_to_end(tmp_path: Path) -> None:
     assert r_ui.status_code == 200
     assert "AgentTrust" in r_ui.text
 
+    # Health endpoint
+    r_health = client.get("/health")
+    assert r_health.status_code == 200
+    assert r_health.json()["status"] == "ok"
+
     # Agents
     r_agents = client.get("/agents")
     assert r_agents.status_code == 200

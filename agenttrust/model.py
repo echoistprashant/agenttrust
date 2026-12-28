@@ -127,8 +127,19 @@ def _extract_int(text: str, pattern: str) -> int | None:
 
 
 def _is_rate_limit_error(exc: Exception) -> bool:
+    """Match genuine HTTP 429 / quota errors without matching 'generate'/'strategy'."""
+    status = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+    if status == 429:
+        return True
     msg = str(exc).lower()
-    return "429" in msg or "rate" in msg or "quota" in msg or "resource_exhausted" in msg
+    return bool(
+        re.search(r"\b429\b", msg)
+        or "resource_exhausted" in msg
+        or "rate limit" in msg
+        or "rate_limit" in msg
+        or "quota exceeded" in msg
+        or "too many requests" in msg
+    )
 
 
 def _is_timeout_error(exc: Exception) -> bool:
@@ -184,7 +195,10 @@ class GeminiAdapter:
         else:
             from google import genai  # lazy import keeps offline tests crisp
 
-            self._client = genai.Client(api_key=api_key)
+            self._client = genai.Client(
+                api_key=api_key,
+                http_options={"timeout": int(timeout_s * 1000)},
+            )
 
     def _call_raw(self, prompt: str, schema_cls: Type[T]) -> str:
         from google.genai import types

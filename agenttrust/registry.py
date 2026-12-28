@@ -167,10 +167,14 @@ def discover_candidates(
     threshold = POLICY.min_score if min_score is None else min_score
 
     req_perms = set(required_permissions)
+    seen_ids: set[str] = set()
     prelim: list[tuple[AgentCard, bool, str, str]] = []
     eligible_cards: list[AgentCard] = []
 
     for card in agents:
+        if card.id in seen_ids:
+            raise ValueError(f"Duplicate agent id in registry discovery: {card.id!r}")
+        seen_ids.add(card.id)
         if not card.verified:
             prelim.append((card, False, "unverified", "Registration is not verified."))
         elif card.id in excluded_ids:

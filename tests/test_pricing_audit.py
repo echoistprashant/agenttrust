@@ -110,6 +110,34 @@ def test_invalid_request_rejected(bad_req: dict) -> None:
         QuoteRequest.model_validate(bad_req)
 
 
+def test_quote_id_rejects_html_xss() -> None:
+    with pytest.raises(ValidationError):
+        Quote(quote_id="<img src=x onerror=alert(1)>", pack_size=10, price_per_pack=100, delivery_fee=0, days=2)
+
+
+def test_auditor_catches_tampered_summary_and_missing_rows() -> None:
+    req, quotes, _ = load_fixture()
+    res = evaluate_quotes(req, quotes).model_dump()
+    res["winner_packs"] = 1  # lie about packs while keeping winner/total correct
+    v = audit_submission(req.model_dump(), [q.model_dump() for q in quotes], res)
+    assert v.verdict == "dispute"
+    assert v.mismatch_field == "winner_packs"
+
+    partial = evaluate_quotes(req, quotes).model_dump()
+    partial["rows"] = partial["rows"][:1]
+    v2 = audit_submission(req.model_dump(), [q.model_dump() for q in quotes], partial)
+    assert v2.verdict == "dispute"
+    assert v2.mismatch_field == "missing_rows"
+
+
+def test_auditor_rejects_non_numeric_proposed_fields_safely() -> None:
+    req, quotes, _ = load_fixture()
+    proposed = {"status": "OK", "winner": "B", "winner_total": "1998", "rows": []}
+    v = audit_submission(req.model_dump(), [q.model_dump() for q in quotes], proposed)
+    assert v.verdict == "dispute"
+    assert v.mismatch_field == "winner_total"
+
+
 def test_auditor_catches_omitted_delivery_fee() -> None:
     req, quotes, _ = load_fixture()
     bad_rows = [
@@ -135,10 +163,11 @@ def test_formula_matches_enumeration_grid() -> None:
     q_dicts = [q.model_dump() for q in quotes]
     for qty in range(1, 151, 5):
         for q in quotes:
-            epacks, esupplied, etotal = enumerate_packs(qty, q.pack_size, q.price_per_pack, q.delivery_fee)
+            epacks, esupplied, esubtotal, etotal = enumerate_packs(qty, q.pack_size, q.price_per_pack, q.delivery_fee)
             fpacks = (qty + q.pack_size - 1) // q.pack_size
             assert epacks == fpacks
             assert esupplied == fpacks * q.pack_size
+            assert esubtotal == fpacks * q.price_per_pack
             assert etotal == fpacks * q.price_per_pack + q.delivery_fee
         for days in (2, 4, 6):
             for budget in (1600, 1998, 2200, 3000):

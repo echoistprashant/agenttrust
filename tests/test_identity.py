@@ -105,3 +105,29 @@ def test_keyring_repr_hides_private_keys() -> None:
     text = repr(kr)
     assert "calc-1" in text
     assert "PrivateKey" not in text
+
+
+def test_key_id_mismatch_and_signed_key_id() -> None:
+    kr = Keyring()
+    kid, pub_b64 = kr.generate_for_agent("calc-1", key_id="k-real")
+    env = kr.sign(
+        signer_agent_id="calc-1",
+        sender="calc-1",
+        recipient="check-1",
+        run_id="run-1",
+        assignment_id="asg-1",
+        action="submit_proposal",
+        payload={"ok": True},
+    )
+    assert verify_envelope_crypto(env, pub_b64, expected_key_id=kid).valid is True
+    assert verify_envelope_crypto(env, pub_b64, expected_key_id="k-other").reason_code == "key_id_mismatch"
+    tampered_kid = env.model_copy(update={"key_id": "k-spoof"})
+    assert verify_envelope_crypto(tampered_kid, pub_b64).reason_code == "invalid_signature"
+
+
+def test_canonical_json_rejects_nan() -> None:
+    import pytest
+    from agenttrust.identity import canonical_json_bytes
+
+    with pytest.raises(ValueError):
+        canonical_json_bytes({"bad": float("nan")})

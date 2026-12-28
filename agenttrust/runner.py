@@ -38,6 +38,7 @@ class Orchestrator:
         self.model = model
         self.policy = policy or POLICY
         self._workers: dict[str, threading.Thread] = {}
+        self._workers_lock = threading.Lock()
 
     def _verify_and_record(
         self,
@@ -52,6 +53,7 @@ class Orchestrator:
         crypto_res = verify_envelope_crypto(
             envelope,
             card.public_key_b64 if card else None,
+            expected_key_id=card.key_id if card else None,
             sender_verified=card.verified if card else False,
         )
         if not crypto_res.valid:
@@ -145,9 +147,14 @@ class Orchestrator:
             },
             daemon=True,
         )
-        self._workers[run_id] = thread
+        with self._workers_lock:
+            self._workers[run_id] = thread
         thread.start()
         return thread
+
+    def active_worker_count(self) -> int:
+        with self._workers_lock:
+            return sum(1 for t in self._workers.values() if t.is_alive())
 
     def stop_run(self, run_id: str) -> bool:
         return self.store.stop_run(run_id)
@@ -393,9 +400,21 @@ class Orchestrator:
                             "envelope": audit_env.model_dump(),
                         },
                     )
-                    summary_text = scout.summarize_verified(prop_payload)
+                    # Build final result EXCLUSIVELY from auditor-verified fields
+                    verified_payload = {
+                        "status": audit_verdict.expected_status,
+                        "winner": audit_verdict.expected_winner,
+                        "winner_total": audit_verdict.expected_total,
+                        "winner_packs": audit_verdict.expected_winner_packs,
+                        "winner_notebooks": audit_verdict.expected_winner_notebooks,
+                        "winner_days": audit_verdict.expected_winner_days,
+                        "savings_vs_next": audit_verdict.expected_savings_vs_next,
+                        "remaining_budget": audit_verdict.expected_remaining_budget,
+                        "rows": [r.model_dump() for r in audit_verdict.expected_rows],
+                    }
+                    summary_text = scout.summarize_verified(verified_payload)
                     final_result = {
-                        **prop_payload,
+                        **verified_payload,
                         "summary": summary_text,
                         "model_mode": self.model.mode_label,
                         "selected_analyst": analyst_card.id,
@@ -434,22 +453,18 @@ class Orchestrator:
                             "evidence_id": f"{run_id}:auditor:{auditor_asg_id}:reward",
                         },
                     ]
-                    is_no_match = prop_payload.get("status") == "NO_MATCH"
+                    is_no_match = audit_verdict.expected_status == "NO_MATCH"
                     committed = self.store.commit_completion(
                         run_id,
                         final_result,
                         score_awards,
+                        accepted_assignment_ids=[scout_asg_id, analyst_asg_id, auditor_asg_id],
                         status="NO_MATCH" if is_no_match else "COMPLETED",
                         harm_prevented=harm_prevented,
                         task_completed=not is_no_match,
                     )
                     if not committed:
                         return self.store.get_run(run_id)  # type: ignore[return-value]
-
-                    for asg_id in (scout_asg_id, analyst_asg_id, auditor_asg_id):
-                        self.store.update_assignment_status(
-                            asg_id, "ACCEPTED", receipt_id=f"rcpt-{uuid.uuid4().hex[:8]}"
-                        )
 
                     self.store.append_event(
                         run_id=run_id,
@@ -460,18 +475,18 @@ class Orchestrator:
                     )
                     return self.store.get_run(run_id)  # type: ignore[return-value]
 
-                # DISPUTE branch: blame authenticated culprit, exclude, optionally retry once
-                self.store.update_assignment_status(analyst_asg_id, "DISPUTED")
-                self.store.update_assignment_status(auditor_asg_id, "ACCEPTED")
-                penalty = self.store.apply_score_change(
+                # DISPUTE branch: atomically blame authenticated culprit ONLY if still ACTIVE
+                disputed_ok, penalty = self.store.record_dispute_and_penalty(
                     run_id=run_id,
-                    agent_id=analyst_card.id,
-                    role="analyst",
-                    reward_type="bad_work_penalty",
+                    analyst_asg_id=analyst_asg_id,
+                    auditor_asg_id=auditor_asg_id,
+                    analyst_agent_id=analyst_card.id,
                     delta=self.policy.penalty_bad_work,
                     reason=f"Audit dispute: {audit_verdict.reason}",
                     evidence_id=f"{run_id}:{analyst_asg_id}:bad_work",
                 )
+                if not disputed_ok:
+                    return self.store.get_run(run_id)  # type: ignore[return-value]
                 self.store.append_event(
                     run_id=run_id,
                     actor=auditor_card.name,
@@ -517,12 +532,18 @@ class Orchestrator:
                     evidence={"excluded_ids": sorted(excluded_ids)},
                 )
         except Exception as exc:  # noqa: BLE001
-            self.store.append_event(
-                run_id=run_id,
-                actor="service",
-                event_type="run_failed",
-                summary=f"Run failed visibly: {type(exc).__name__}: {exc}",
-                evidence={"error": str(exc)},
-            )
-            self.store.set_terminal_status(run_id, "FAILED", harm_prevented=True, task_completed=False)
+            if self.store.is_run_active(run_id):
+                try:
+                    self.store.append_event(
+                        run_id=run_id,
+                        actor="service",
+                        event_type="run_failed",
+                        summary=f"Run failed visibly: {type(exc).__name__}: {exc}",
+                        evidence={"error": str(exc)},
+                    )
+                finally:
+                    self.store.set_terminal_status(run_id, "FAILED", harm_prevented=True, task_completed=False)
             return self.store.get_run(run_id)  # type: ignore[return-value]
+        finally:
+            with self._workers_lock:
+                self._workers.pop(run_id, None)

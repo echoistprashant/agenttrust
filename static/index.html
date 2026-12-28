@@ -249,13 +249,13 @@
         card.className = "item" + (d && d.selected ? " selected" : (d && !d.eligible ? " rejected" : ""));
         card.innerHTML = `
           <div class="row-between">
-            <strong>${a.name} <span class="mono">(${a.id})</span></strong>
-            <span class="badge ${a.available ? "ok" : "bad"}">Score: ${a.score}</span>
+            <strong>${escapeHtml(a.name)} <span class="mono">(${escapeHtml(a.id)})</span></strong>
+            <span class="badge ${a.available ? "ok" : "bad"}">Score: ${escapeHtml(a.score)}</span>
           </div>
-          <div class="muted" style="margin-top:4px;">Owner: ${a.owner} · Key: ${a.key_id}</div>
-          <div class="mono" style="margin-top:4px;">Skills: ${a.skills.join(", ") || "none"}</div>
-          <div class="mono">Allow: ${a.allow.join(", ") || "none"}</div>
-          ${d ? `<div style="margin-top:5px;font-size:11px;">Discovery: <strong>${d.reason_code}</strong> — ${d.reason}</div>` : ""}
+          <div class="muted" style="margin-top:4px;">Owner: ${escapeHtml(a.owner)} · Key: ${escapeHtml(a.key_id)}</div>
+          <div class="mono" style="margin-top:4px;">Skills: ${escapeHtml(a.skills.join(", ") || "none")}</div>
+          <div class="mono">Allow: ${escapeHtml(a.allow.join(", ") || "none")}</div>
+          ${d ? `<div style="margin-top:5px;font-size:11px;">Discovery: <strong>${escapeHtml(d.reason_code)}</strong> — ${escapeHtml(d.reason)}</div>` : ""}
         `;
         box.appendChild(card);
       }
@@ -287,7 +287,7 @@
         div.innerHTML = `
           <div class="row-between">
             <strong>#${ev.seq} · ${escapeHtml(ev.actor)} → <span class="mono">${escapeHtml(ev.event_type)}</span></strong>
-            <span class="muted">${ev.created_at.slice(11, 19)}</span>
+            <span class="muted">${escapeHtml(String(ev.created_at || "").slice(11, 19))}</span>
           </div>
           <div style="margin-top:4px;">${escapeHtml(ev.summary)}</div>
           ${detailsHtml}
@@ -298,7 +298,12 @@
     }
 
     function escapeHtml(str) {
-      return String(str).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
     }
 
     function updateOutcomeBoxes(harm, task) {
@@ -325,9 +330,9 @@
       } else if (fr && fr.winner) {
         el.className = "item selected";
         el.innerHTML = `
-          <div style="font-size:15px;font-weight:700;">Supplier ${fr.winner} — ₹${fr.winner_total}</div>
+          <div style="font-size:15px;font-weight:700;">Supplier ${escapeHtml(fr.winner)} — ₹${escapeHtml(fr.winner_total)}</div>
           <div style="margin-top:4px;">${escapeHtml(fr.summary || "")}</div>
-          <div class="mono" style="margin-top:6px;">Packs: ${fr.winner_packs} (${fr.winner_notebooks} notebooks) · Days: ${fr.winner_days} · Retries: ${data.retry_count}</div>
+          <div class="mono" style="margin-top:6px;">Packs: ${escapeHtml(fr.winner_packs)} (${escapeHtml(fr.winner_notebooks)} notebooks) · Days: ${escapeHtml(fr.winner_days)} · Retries: ${escapeHtml(data.retry_count)}</div>
         `;
       } else if (fr && fr.summary) {
         el.className = "item";
@@ -356,7 +361,7 @@
     async function pollRun() {
       if (!activeRunId) return;
       try {
-        const res = await fetch(`/runs/${activeRunId}/events?after=${lastSeq}`);
+        const res = await fetch(`/runs/${encodeURIComponent(activeRunId)}/events?after=${encodeURIComponent(lastSeq)}`);
         const data = await res.json();
         setStatusBadge(data.status);
         document.getElementById("modelBadge").textContent = data.model_mode;
@@ -403,7 +408,7 @@
 
     async function runDemo(scenario) {
       showError("");
-      const res = await fetch(`/demo/${scenario}`, { method: "POST" });
+      const res = await fetch(`/demo/${encodeURIComponent(scenario)}`, { method: "POST" });
       const data = await res.json();
       if (!res.ok) { showError(data.detail || "Demo failed."); return; }
       beginTracking(data.run_id);
@@ -411,7 +416,7 @@
 
     async function stopRun() {
       if (!activeRunId) return;
-      await fetch(`/runs/${activeRunId}/stop`, { method: "POST" });
+      await fetch(`/runs/${encodeURIComponent(activeRunId)}/stop`, { method: "POST" });
       await pollRun();
     }
 

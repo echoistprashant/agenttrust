@@ -26,7 +26,7 @@ class Quote(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    quote_id: str = Field(min_length=1)
+    quote_id: str = Field(min_length=1, max_length=32, pattern=r"^[A-Za-z0-9._-]+$")
     pack_size: int
     price_per_pack: int
     delivery_fee: int

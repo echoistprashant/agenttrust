@@ -10,8 +10,11 @@ Exposes the 5 minimal routes plus static single-page UI serving on the same orig
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from contextlib import asynccontextmanager
 from pathlib import Path
+import shutil
+import threading
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
@@ -40,10 +43,12 @@ class CreateRunBody(BaseModel):
     quantity: int = Field(gt=0)
     deadline_days: int = Field(gt=0)
     budget: int = Field(gt=0)
-    quotes: list[Quote] | None = None
+    quotes: list[Quote] | None = Field(default=None, max_length=POLICY.max_quotes_per_run)
 
 
 class AgentAvailabilityBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     available: bool
 
 
@@ -55,12 +60,34 @@ class AppState:
         self.store = Store(db_path)
         self.keyring = Keyring()
         for card in build_seed_agents(self.keyring):
-            self.store.upsert_agent(card)
+            # Preserve persisted score/availability across restarts; refresh ephemeral keys only
+            self.store.upsert_seed_agent_preserve_state(card)
         self.model = get_model_adapter(self.policy)
         self.orchestrator = Orchestrator(self.store, self.keyring, self.model, self.policy)
-        # Map isolated demo run_ids -> their isolated Store so operator DB stays clean
-        self.demo_stores: dict[str, Store] = {}
+        # Bounded, locked mapping of isolated demo run_ids -> their isolated Store + temp dir
+        self._demo_lock = threading.Lock()
+        self.demo_stores: OrderedDict[str, Store] = OrderedDict()
         self.demo_reports: dict[str, dict[str, Any]] = {}
+
+    def register_demo(self, run_id: str, store: Store, report: dict[str, Any]) -> None:
+        with self._demo_lock:
+            self.demo_stores[run_id] = store
+            self.demo_reports[run_id] = report
+            while len(self.demo_stores) > self.policy.max_demo_stores:
+                old_rid, old_store = self.demo_stores.popitem(last=False)
+                self.demo_reports.pop(old_rid, None)
+                if old_store.db_path != ":memory:":
+                    parent = Path(old_store.db_path).parent
+                    if parent.name.startswith("agenttrust_"):
+                        shutil.rmtree(parent, ignore_errors=True)
+
+    def get_demo_store(self, run_id: str) -> Store | None:
+        with self._demo_lock:
+            return self.demo_stores.get(run_id)
+
+    def get_demo_report(self, run_id: str) -> dict[str, Any] | None:
+        with self._demo_lock:
+            return self.demo_reports.get(run_id)
 
 
 def create_app(db_path: str | Path = DEFAULT_DB) -> FastAPI:
@@ -80,6 +107,15 @@ def create_app(db_path: str | Path = DEFAULT_DB) -> FastAPI:
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
         return FileResponse(STATIC_INDEX)
+
+    @app.get("/health")
+    def health() -> dict[str, Any]:
+        st = _get_state()
+        return {
+            "status": "ok",
+            "model_mode": st.model.mode_label,
+            "active_workers": st.orchestrator.active_worker_count(),
+        }
 
     @app.get("/agents")
     def list_agents() -> dict[str, Any]:
@@ -117,6 +153,9 @@ def create_app(db_path: str | Path = DEFAULT_DB) -> FastAPI:
         else:
             _, quotes, _ = load_fixture(BASE_DIR / "fixtures" / "quotes.json")
 
+        if st.orchestrator.active_worker_count() >= st.policy.max_concurrent_runs:
+            raise HTTPException(status_code=429, detail="Too many concurrent active runs; retry shortly.")
+
         run_id = st.orchestrator.create_run(request=req, quotes=quotes, source="operator")
         st.orchestrator.start_run_background(run_id)
         return {
@@ -128,7 +167,7 @@ def create_app(db_path: str | Path = DEFAULT_DB) -> FastAPI:
     @app.get("/runs/{run_id}/events")
     def get_run_events(run_id: str, after: int = Query(default=0, ge=0)) -> dict[str, Any]:
         st = _get_state()
-        target_store = st.demo_stores.get(run_id, st.store)
+        target_store = st.get_demo_store(run_id) or st.store
         run = target_store.get_run(run_id)
         if run is None:
             raise HTTPException(status_code=404, detail=f"Run {run_id!r} not found.")
@@ -148,13 +187,13 @@ def create_app(db_path: str | Path = DEFAULT_DB) -> FastAPI:
             "score_changes": target_store.get_score_changes(run_id),
             "events": events,
             "last_seq": last_seq,
-            "demo_report": st.demo_reports.get(run_id),
+            "demo_report": st.get_demo_report(run_id),
         }
 
     @app.post("/runs/{run_id}/stop")
     def stop_run(run_id: str) -> dict[str, Any]:
         st = _get_state()
-        target_store = st.demo_stores.get(run_id, st.store)
+        target_store = st.get_demo_store(run_id) or st.store
         if target_store.get_run(run_id) is None:
             raise HTTPException(status_code=404, detail=f"Run {run_id!r} not found.")
         stopped = target_store.stop_run(run_id)
@@ -179,8 +218,7 @@ def create_app(db_path: str | Path = DEFAULT_DB) -> FastAPI:
             policy=st.policy,
         )
         rid = report["run_id"]
-        st.demo_stores[rid] = isolated_store
-        st.demo_reports[rid] = report
+        st.register_demo(rid, isolated_store, report)
         return {
             "run_id": rid,
             "scenario": scenario,

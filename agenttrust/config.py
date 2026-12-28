@@ -54,7 +54,10 @@ class PolicyConfig:
     gemini_timeout_s: float = 30.0
     host: str = "127.0.0.1"
     port: int = 8000
-    demo_mode: bool = True
+    demo_mode: bool = False
+    max_quotes_per_run: int = 25
+    max_demo_stores: int = 20
+    max_concurrent_runs: int = 8
 
     def __post_init__(self) -> None:
         if self.model_mode not in _VALID_MODEL_MODES:
@@ -72,6 +75,8 @@ class PolicyConfig:
             raise ValueError("max_calls_per_role must be > 0.")
         if self.max_repair_attempts < 0:
             raise ValueError("max_repair_attempts must be >= 0.")
+        if not (1 <= self.port <= 65535):
+            raise ValueError(f"port must be in 1..65535, got {self.port}.")
 
 
 def load_policy() -> PolicyConfig:
@@ -88,7 +93,7 @@ def load_policy() -> PolicyConfig:
         gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip(),
         host=os.getenv("AGENTTRUST_HOST", "127.0.0.1").strip(),
         port=int(os.getenv("AGENTTRUST_PORT", "8000")),
-        demo_mode=_parse_bool(os.getenv("AGENTTRUST_DEMO_MODE"), default=True),
+        demo_mode=_parse_bool(os.getenv("AGENTTRUST_DEMO_MODE"), default=False),
     )
 
 

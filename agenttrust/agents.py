@@ -82,19 +82,9 @@ class ScoutAgent:
 
     def summarize_verified(self, verified_result: dict[str, Any]) -> str:
         _require_permission(self.card, "task.brief")
-        # Always render exact numbers deterministically from verified fields
-        base_summary = _format_verified_summary(verified_result)
-        prompt = (
-            "MODE:SUMMARIZE\n"
-            "You are Scout. Emit action='summarize' with a brief 1-sentence plain-English takeaway. "
-            "Do not invent any prices or quantities.\n"
-            f"Verified facts: {base_summary}"
-        )
-        plan = self._call(prompt)
-        note = (plan.explanation or "").strip()
-        if note and "Recommendation generated strictly" not in note and plan.action == "summarize":
-            return f"{base_summary}"
-        return base_summary
+        # Render all numbers deterministically from auditor-verified fields.
+        # Avoids an extra wasted LLM call whose numbers cannot be trusted over the audit.
+        return _format_verified_summary(verified_result)
 
 
 class CalcAgent:

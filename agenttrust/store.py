@@ -41,8 +41,6 @@ class Store:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON;")
         conn.execute("PRAGMA busy_timeout = 5000;")
-        if self.db_path != ":memory:":
-            conn.execute("PRAGMA journal_mode = WAL;")
         return conn
 
     @contextmanager
@@ -65,6 +63,8 @@ class Store:
         with self._lock:
             conn = self._connect()
             try:
+                if self.db_path != ":memory:":
+                    conn.execute("PRAGMA journal_mode = WAL;")
                 conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS agents (
@@ -133,6 +133,22 @@ class Store:
                     created_at TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS rejected_messages (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    message_id TEXT NOT NULL,
+                    run_id TEXT,
+                    assignment_id TEXT NOT NULL,
+                    sender TEXT NOT NULL,
+                    recipient TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    signature_b64 TEXT NOT NULL,
+                    key_id TEXT NOT NULL,
+                    expiry INTEGER NOT NULL,
+                    reject_reason TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS score_changes (
                     id TEXT PRIMARY KEY,
                     run_id TEXT NOT NULL REFERENCES runs(id),
@@ -145,7 +161,7 @@ class Store:
                     reason TEXT NOT NULL,
                     evidence_id TEXT NOT NULL UNIQUE,
                     created_at TEXT NOT NULL,
-                    UNIQUE(run_id, role, reward_type)
+                    UNIQUE(run_id, agent_id, role, reward_type)
                 );
 
                 CREATE TABLE IF NOT EXISTS reviews (
@@ -160,6 +176,9 @@ class Store:
                     reject_reason TEXT,
                     created_at TEXT NOT NULL
                 );
+
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_reviews_accepted_receipt
+                ON reviews(receipt_id) WHERE accepted = 1 AND receipt_id IS NOT NULL;
                 """
             )
             finally:
@@ -168,6 +187,38 @@ class Store:
     # ------------------------------------------------------------------
     # Agents
     # ------------------------------------------------------------------
+    def upsert_seed_agent_preserve_state(self, card: AgentCard) -> None:
+        """Insert a seed agent if absent; on restart refresh ONLY ephemeral key fields.
+
+        Preserves persisted `score`, `available`, and `verified` so restarts
+        never desync `agents.score` from `score_changes`.
+        """
+        with self._tx(immediate=True) as conn:
+            conn.execute(
+                """
+                INSERT INTO agents (
+                    id, name, owner, skills_json, allow_json, score,
+                    available, verified, key_id, public_key_b64, is_seed_data
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    key_id = excluded.key_id,
+                    public_key_b64 = excluded.public_key_b64
+                """,
+                (
+                    card.id,
+                    card.name,
+                    card.owner,
+                    json.dumps(card.skills),
+                    json.dumps(card.allow),
+                    card.score,
+                    int(card.available),
+                    int(card.verified),
+                    card.key_id,
+                    card.public_key_b64,
+                    int(card.is_seed_data),
+                ),
+            )
+
     def upsert_agent(self, card: AgentCard) -> None:
         with self._tx(immediate=True) as conn:
             conn.execute(
@@ -382,15 +433,12 @@ class Store:
         final_result: dict[str, Any],
         score_awards: list[dict[str, Any]],
         *,
+        accepted_assignment_ids: list[str] | None = None,
         status: str = "COMPLETED",
         harm_prevented: bool = True,
         task_completed: bool = True,
     ) -> bool:
-        """Atomically commit final result and role rewards iff run is still ACTIVE.
-
-        If `stop_run` won the race, `rowcount == 0` -> rollback immediately with
-        zero side effects on `final_result_json` or `agents.score`.
-        """
+        """Atomically commit final result, assignment receipts, and role rewards iff ACTIVE."""
         now = utc_now_iso()
         with self._tx(immediate=True) as conn:
             cur = conn.execute(
@@ -413,8 +461,13 @@ class Store:
                 ),
             )
             if cur.rowcount == 0:
-                conn.execute("ROLLBACK;")
                 return False
+
+            for asg_id in (accepted_assignment_ids or []):
+                conn.execute(
+                    "UPDATE assignments SET status = 'ACCEPTED', receipt_id = ? WHERE id = ?",
+                    (f"rcpt-{uuid.uuid4().hex[:8]}", asg_id),
+                )
 
             for award in score_awards:
                 self._apply_score_change_tx(
@@ -428,6 +481,36 @@ class Store:
                     evidence_id=award["evidence_id"],
                 )
             return True
+
+    def record_dispute_and_penalty(
+        self,
+        *,
+        run_id: str,
+        analyst_asg_id: str,
+        auditor_asg_id: str,
+        analyst_agent_id: str,
+        delta: int,
+        reason: str,
+        evidence_id: str,
+    ) -> tuple[bool, dict[str, Any] | None]:
+        """Atomically mark dispute and penalize analyst ONLY if run is still ACTIVE."""
+        with self._tx(immediate=True) as conn:
+            row = conn.execute("SELECT status FROM runs WHERE id = ?", (run_id,)).fetchone()
+            if row is None or row["status"] != "ACTIVE":
+                return False, None
+            conn.execute("UPDATE assignments SET status = 'DISPUTED' WHERE id = ?", (analyst_asg_id,))
+            conn.execute("UPDATE assignments SET status = 'ACCEPTED' WHERE id = ?", (auditor_asg_id,))
+            penalty = self._apply_score_change_tx(
+                conn,
+                run_id=run_id,
+                agent_id=analyst_agent_id,
+                role="analyst",
+                reward_type="bad_work_penalty",
+                delta=delta,
+                reason=reason,
+                evidence_id=evidence_id,
+            )
+            return True, penalty
 
     # ------------------------------------------------------------------
     # Assignments
@@ -526,11 +609,35 @@ class Store:
         verified: bool,
         reject_reason: str | None = None,
     ) -> tuple[bool, str]:
-        """Store a message. Returns (accepted, reason_code).
-
-        Replay attempts with a reused `message_id` are blocked by SQLite's
-        PRIMARY KEY uniqueness constraint.
+        """Store a message. Rejected/unverified envelopes are logged separately so they
+        cannot squat on a legitimate sender's `message_id` PRIMARY KEY.
         """
+        if not verified:
+            with self._tx(immediate=True) as conn:
+                conn.execute(
+                    """
+                    INSERT INTO rejected_messages (
+                        message_id, run_id, assignment_id, sender, recipient, action,
+                        payload_json, signature_b64, key_id, expiry, reject_reason, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        message_id,
+                        run_id,
+                        assignment_id,
+                        sender,
+                        recipient,
+                        action,
+                        json.dumps(payload),
+                        signature_b64,
+                        key_id,
+                        expiry,
+                        reject_reason or "rejected",
+                        utc_now_iso(),
+                    ),
+                )
+            return True, reject_reason or "rejected"
+
         try:
             with self._tx(immediate=True) as conn:
                 conn.execute(
@@ -551,13 +658,16 @@ class Store:
                         signature_b64,
                         key_id,
                         expiry,
-                        int(verified),
+                        1,
                         reject_reason,
                         utc_now_iso(),
                     ),
                 )
             return True, "ok"
-        except sqlite3.IntegrityError:
+        except sqlite3.IntegrityError as exc:
+            err_msg = str(exc).lower()
+            if "foreign key" in err_msg:
+                return False, "unknown_run"
             return False, "duplicate_message"
 
     # ------------------------------------------------------------------
@@ -739,7 +849,11 @@ class Store:
             reject_reason: str | None = None
             reviewer = conn.execute("SELECT * FROM agents WHERE id = ?", (reviewer_id,)).fetchone()
 
-            if not receipt_id:
+            if not (1 <= rating <= 5):
+                reject_reason = "invalid_rating"
+            elif len(comment) > 500:
+                reject_reason = "comment_too_long"
+            elif not receipt_id:
                 reject_reason = "missing_receipt"
             elif reviewer is None or not reviewer["verified"]:
                 reject_reason = "unverified_reviewer"
@@ -750,6 +864,8 @@ class Store:
                 ).fetchone()
                 if asg is None:
                     reject_reason = "invalid_receipt"
+                elif run_id is not None and asg["run_id"] != run_id:
+                    reject_reason = "receipt_run_mismatch"
                 elif asg["agent_id"] != target_agent_id:
                     reject_reason = "receipt_agent_mismatch"
                 elif reviewer_id == target_agent_id:
