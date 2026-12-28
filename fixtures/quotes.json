@@ -1,0 +1,40 @@
+{
+  "metadata": {
+    "name": "Notebook Supplier Quotes",
+    "synthetic": true,
+    "currency": "INR",
+    "note": "All prices, fees, and quantities are whole integers. Demo data only."
+  },
+  "default_request": {
+    "prompt": "We need at least 100 notebooks within 4 days. The total budget is ₹2,200 including delivery. Which single supplier should we choose? Explain why.",
+    "quantity": 100,
+    "deadline_days": 4,
+    "budget": 2200
+  },
+  "quotes": [
+    {
+      "quote_id": "A",
+      "supplier_name": "Alpha Paper Co.",
+      "pack_size": 10,
+      "price_per_pack": 180,
+      "delivery_fee": 300,
+      "days": 3
+    },
+    {
+      "quote_id": "B",
+      "supplier_name": "BrightBooks Ltd.",
+      "pack_size": 12,
+      "price_per_pack": 222,
+      "delivery_fee": 0,
+      "days": 2
+    },
+    {
+      "quote_id": "C",
+      "supplier_name": "Campus Supply Hub",
+      "pack_size": 20,
+      "price_per_pack": 320,
+      "delivery_fee": 50,
+      "days": 6
+    }
+  ]
+}
