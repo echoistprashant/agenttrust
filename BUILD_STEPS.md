@@ -15,7 +15,7 @@
 
 ## Master Progress Checklist (30 Steps)
 
-- **Phase 1 — Foundation & Config:** [x] 01 · [ ] 02 · [ ] 03
+- **Phase 1 — Foundation & Config:** [x] 01 · [x] 02 · [ ] 03
 - **Phase 2 — Core Math & Independent Audit:** [ ] 04 · [ ] 05 · [ ] 06
 - **Phase 3 — Identity & Dynamic Registry:** [ ] 07 · [ ] 08 · [ ] 09 · [ ] 10
 - **Phase 4 — SQLite Store, Ledger & Atomic Stop:** [ ] 11 · [ ] 12 · [ ] 13 · [ ] 14
