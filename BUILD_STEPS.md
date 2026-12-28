@@ -21,7 +21,7 @@
 - **Phase 4 — SQLite Store, Ledger & Atomic Stop:** [x] 11 · [x] 12 · [x] 13 · [x] 14
 - **Phase 5 — Schemas, Model Adapter & Role Loops:** [x] 15 · [x] 16 · [x] 17 · [x] 18 · [x] 19
 - **Phase 6 — Orchestrator & Attack Suite:** [x] 20 · [x] 21 · [x] 22 · [x] 23 · [x] 24
-- **Phase 7 — API, Dashboard & Release Hardening:** [x] 25 · [x] 26 · [x] 27 · [ ] 28 · [ ] 29 · [ ] 30
+- **Phase 7 — API, Dashboard & Release Hardening:** [x] 25 · [x] 26 · [x] 27 · [x] 28 · [ ] 29 · [ ] 30
 
 ---
 
