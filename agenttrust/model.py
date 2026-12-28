@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import re
 import time
-from typing import Any, Protocol, Type, TypeVar
+from typing import Any, Callable, Protocol, Type, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
@@ -142,6 +142,19 @@ def _is_rate_limit_error(exc: Exception) -> bool:
     )
 
 
+def _is_unavailable_or_internal_error(exc: Exception) -> tuple[bool, int | None]:
+    """Return (is_5xx_transient, status_code) for HTTP 503/UNAVAILABLE or 500/INTERNAL."""
+    status = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+    if status in (500, 503):
+        return True, int(status)
+    msg = str(exc).lower()
+    if re.search(r"\b503\b", msg) or "unavailable" in msg or "high demand" in msg:
+        return True, 503
+    if re.search(r"\b500\b", msg) or "internal error" in msg or "'status': 'internal'" in msg or '"status": "internal"' in msg:
+        return True, 500
+    return False, None
+
+
 def _is_timeout_error(exc: Exception) -> bool:
     msg = str(exc).lower()
     return isinstance(exc, TimeoutError) or "timeout" in msg or "timed out" in msg
@@ -166,30 +179,53 @@ def _gemini_schema(schema_cls: Type[BaseModel]) -> dict[str, Any]:
 
 
 class GeminiAdapter:
-    """Google Gemini Free API adapter using the official `google-genai` SDK."""
+    """Google Gemini Free API adapter with ordered transient-error fallback chain."""
 
     def __init__(
         self,
         *,
         api_key: str,
         model_name: str = "gemini-3.5-flash-lite",
+        model_names: list[str] | tuple[str, ...] | None = None,
         timeout_s: float = 30.0,
         max_repair_attempts: int = 1,
         max_rate_limit_retries: int = 2,
+        cooldown_seconds: float = 60.0,
         client: Any | None = None,
         sleep_fn: Any = time.sleep,
+        clock_fn: Callable[[], float] = time.monotonic,
     ) -> None:
         if not api_key or api_key == "your_gemini_api_key_here":
             raise ModelConfigError(
                 "GEMINI_API_KEY is missing or still set to the placeholder in .env. "
                 "Add your free key from https://aistudio.google.com/ or set AGENTTRUST_MODEL_MODE=test."
             )
-        self.model_name = model_name
-        self.mode_label = f"GEMINI ({model_name})"
+        if model_names is not None:
+            cleaned: list[str] = []
+            seen: set[str] = set()
+            for m in model_names:
+                ms = m.strip()
+                if ms and ms not in seen:
+                    seen.add(ms)
+                    cleaned.append(ms)
+            if not cleaned:
+                raise ModelConfigError("model_names must contain at least one non-empty model name.")
+            self.model_names: tuple[str, ...] = tuple(cleaned)
+        else:
+            self.model_names = (model_name,)
+
+        self.model_name = self.model_names[0]
         self.timeout_s = timeout_s
         self.max_repair_attempts = max_repair_attempts
         self.max_rate_limit_retries = max_rate_limit_retries
+        self.cooldown_seconds = cooldown_seconds
         self._sleep = sleep_fn
+        self._clock = clock_fn
+        self._cooldown_until: dict[str, float] = {}
+        self.last_model_used: str | None = None
+        self.attempts: list[dict[str, str]] = []
+        self.mode_label = f"GEMINI ({self.model_names[0]})"
+
         if client is not None:
             self._client = client
         else:
@@ -200,36 +236,78 @@ class GeminiAdapter:
                 http_options={"timeout": int(timeout_s * 1000)},
             )
 
+    def _ordered_candidates(self) -> list[str]:
+        """Return models skipping those still in 503 cooldown; if all cooling, try primary once."""
+        now = self._clock()
+        healthy = [m for m in self.model_names if self._cooldown_until.get(m, -1.0) <= now]
+        return healthy if healthy else [self.model_names[0]]
+
+    def _update_mode_label(self, answered_model: str) -> None:
+        self.last_model_used = answered_model
+        if answered_model == self.model_names[0]:
+            self.mode_label = f"GEMINI ({answered_model})"
+        else:
+            self.mode_label = f"GEMINI ({answered_model}, fallback from {self.model_names[0]})"
+
     def _call_raw(self, prompt: str, schema_cls: Type[T]) -> str:
         from google.genai import types
 
-        backoff = 1.0
-        for attempt in range(self.max_rate_limit_retries + 1):
-            try:
-                response = self._client.models.generate_content(
-                    model=self.model_name,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(
-                        temperature=0,
-                        response_mime_type="application/json",
-                        response_schema=_gemini_schema(schema_cls),
-                    ),
-                )
-                return response.text or ""
-            except Exception as exc:  # noqa: BLE001
-                if _is_timeout_error(exc):
-                    raise ModelTimeoutError(f"Gemini call timed out: {exc}") from exc
-                if _is_rate_limit_error(exc):
-                    if attempt < self.max_rate_limit_retries:
-                        self._sleep(backoff)
-                        backoff *= 2
-                        continue
-                    raise ModelRateLimitError(
-                        f"Gemini free-tier rate limit exceeded after {attempt + 1} attempts: {exc}"
-                    ) from exc
-                raise ModelError(f"Gemini API error: {exc}") from exc
+        candidates = self._ordered_candidates()
+        self.attempts = []
+        transient_failures: list[str] = []
+        last_rate_limit_exc: Exception | None = None
+        all_rate_limited = True
 
-        raise ModelRateLimitError("Gemini rate limit retries exhausted.")
+        for model in candidates:
+            backoff = 1.0
+            for attempt_idx in range(self.max_rate_limit_retries + 1):
+                try:
+                    response = self._client.models.generate_content(
+                        model=model,
+                        contents=prompt,
+                        config=types.GenerateContentConfig(
+                            temperature=0,
+                            response_mime_type="application/json",
+                            response_schema=_gemini_schema(schema_cls),
+                        ),
+                    )
+                    self.attempts.append({"model": model, "outcome": "ok"})
+                    self._update_mode_label(model)
+                    return response.text or ""
+                except Exception as exc:  # noqa: BLE001
+                    if _is_timeout_error(exc):
+                        self.attempts.append({"model": model, "outcome": "ModelTimeoutError"})
+                        raise ModelTimeoutError(f"Gemini call timed out on {model}: {exc}") from exc
+
+                    if _is_rate_limit_error(exc):
+                        if attempt_idx < self.max_rate_limit_retries:
+                            self._sleep(backoff)
+                            backoff *= 2
+                            continue
+                        self.attempts.append({"model": model, "outcome": "ModelRateLimitError"})
+                        transient_failures.append(f"{model}: 429/rate_limit ({exc})")
+                        last_rate_limit_exc = exc
+                        break  # move to next model in fallback chain
+
+                    is_5xx, code = _is_unavailable_or_internal_error(exc)
+                    if is_5xx:
+                        all_rate_limited = False
+                        if code == 503:
+                            self._cooldown_until[model] = self._clock() + self.cooldown_seconds
+                        self.attempts.append({"model": model, "outcome": f"HTTP_{code}"})
+                        transient_failures.append(f"{model}: HTTP {code} ({exc})")
+                        break  # move to next model in fallback chain
+
+                    # Non-transient error (400, 401/403, etc.): fail visibly immediately, NO fallback
+                    self.attempts.append({"model": model, "outcome": type(exc).__name__})
+                    raise ModelError(f"Gemini API error on {model}: {exc}") from exc
+
+        summary = "; ".join(transient_failures)
+        if all_rate_limited and last_rate_limit_exc is not None:
+            raise ModelRateLimitError(
+                f"Gemini free-tier rate limit exceeded across all models tried ({summary})"
+            ) from last_rate_limit_exc
+        raise ModelError(f"All Gemini models failed transiently: {summary}")
 
     def generate_structured(
         self,
@@ -271,6 +349,7 @@ def get_model_adapter(policy: PolicyConfig | None = None) -> ModelAdapter:
     return GeminiAdapter(
         api_key=cfg.gemini_api_key,
         model_name=cfg.gemini_model,
+        model_names=cfg.gemini_models,
         timeout_s=cfg.gemini_timeout_s,
         max_repair_attempts=cfg.max_repair_attempts,
     )

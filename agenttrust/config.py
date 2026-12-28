@@ -24,6 +24,31 @@ def _parse_bool(value: str | None, default: bool) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def parse_model_chain(raw_models: str | None, fallback_single: str | None = None) -> tuple[str, ...]:
+    """Parse comma-separated GEMINI_MODELS preserving order, stripped & deduped.
+
+    When GEMINI_MODELS is unset/empty, falls back to single GEMINI_MODEL (or
+    `gemini-3.5-flash-lite`). Rejects explicitly whitespace-only/empty entries
+    when GEMINI_MODELS is provided.
+    """
+    if raw_models is not None:
+        items = [part.strip() for part in raw_models.split(",") if part.strip()]
+        if not items:
+            raise ValueError("GEMINI_MODELS must contain at least one non-empty model name.")
+        deduped: list[str] = []
+        seen: set[str] = set()
+        for m in items:
+            if m not in seen:
+                seen.add(m)
+                deduped.append(m)
+        return tuple(deduped)
+
+    single = (fallback_single or "gemini-3.5-flash-lite").strip()
+    if not single:
+        raise ValueError("GEMINI_MODEL must not be empty.")
+    return (single,)
+
+
 @dataclass(frozen=True)
 class PolicyConfig:
     """Immutable policy and runtime configuration."""
@@ -51,6 +76,7 @@ class PolicyConfig:
     model_mode: ModelMode = "test"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_models: tuple[str, ...] = ("gemini-3.5-flash-lite",)
     gemini_timeout_s: float = 30.0
     host: str = "127.0.0.1"
     port: int = 8000
@@ -77,6 +103,8 @@ class PolicyConfig:
             raise ValueError("max_repair_attempts must be >= 0.")
         if not (1 <= self.port <= 65535):
             raise ValueError(f"port must be in 1..65535, got {self.port}.")
+        if not self.gemini_models:
+            raise ValueError("gemini_models must contain at least one model name.")
 
 
 def load_policy() -> PolicyConfig:
@@ -87,10 +115,14 @@ def load_policy() -> PolicyConfig:
             f"Invalid AGENTTRUST_MODEL_MODE={raw_mode!r}. "
             f"Expected one of {sorted(_VALID_MODEL_MODES)}."
         )
+    single_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
+    raw_chain = os.getenv("GEMINI_MODELS")
+    models_chain = parse_model_chain(raw_chain, fallback_single=single_model)
     return PolicyConfig(
         model_mode=raw_mode,  # type: ignore[arg-type]
         gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
-        gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip(),
+        gemini_model=models_chain[0],
+        gemini_models=models_chain,
         host=os.getenv("AGENTTRUST_HOST", "127.0.0.1").strip(),
         port=int(os.getenv("AGENTTRUST_PORT", "8000")),
         demo_mode=_parse_bool(os.getenv("AGENTTRUST_DEMO_MODE"), default=False),

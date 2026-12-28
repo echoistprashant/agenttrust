@@ -177,7 +177,9 @@ def create_app(db_path: str | Path = DEFAULT_DB, policy: PolicyConfig | None = N
     @app.get("/runs/{run_id}/events")
     def get_run_events(run_id: str, after: int = Query(default=0, ge=0)) -> dict[str, Any]:
         st = _get_state()
-        target_store = st.get_demo_store(run_id) or st.store
+        demo_store = st.get_demo_store(run_id)
+        is_demo = demo_store is not None
+        target_store = demo_store or st.store
         run = target_store.get_run(run_id)
         if run is None:
             raise HTTPException(status_code=404, detail=f"Run {run_id!r} not found.")
@@ -188,6 +190,8 @@ def create_app(db_path: str | Path = DEFAULT_DB, policy: PolicyConfig | None = N
             "run_id": run_id,
             "status": run["status"],
             "model_mode": run["model_mode"],
+            "is_demo": is_demo,
+            "agents": [a.model_dump() for a in target_store.list_agents()],
             "request": run["request"],
             "final_result": run["final_result"],
             "harm_prevented": run["harm_prevented"],
@@ -240,4 +244,14 @@ def create_app(db_path: str | Path = DEFAULT_DB, policy: PolicyConfig | None = N
     return app
 
 
-app = create_app()
+_cached_app: FastAPI | None = None
+
+
+def __getattr__(name: str) -> Any:
+    """Lazily instantiate `app` so importing `agenttrust.main` creates no DB file."""
+    global _cached_app
+    if name == "app":
+        if _cached_app is None:
+            _cached_app = create_app()
+        return _cached_app
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

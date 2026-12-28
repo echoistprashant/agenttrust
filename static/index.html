@@ -1,460 +1,624 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AgentTrust — Control Plane Dashboard</title>
-  <style>
-    :root {
-      --bg: #0f172a;
-      --panel: #111827;
-      --card: #1e293b;
-      --border: #334155;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --accent: #38bdf8;
-      --ok: #22c55e;
-      --warn: #f59e0b;
-      --bad: #ef4444;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.4;
-    }
-    .topbar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 14px 20px;
-      background: var(--panel);
-      border-bottom: 1px solid var(--border);
-    }
-    .brand { display: flex; align-items: center; gap: 10px; }
-    .brand h1 { margin: 0; font-size: 18px; letter-spacing: 0.2px; }
-    .badge {
-      display: inline-block;
-      padding: 3px 9px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 0.3px;
-      border: 1px solid var(--border);
-      background: var(--card);
-    }
-    .badge.mode { border-color: var(--accent); color: var(--accent); }
-    .badge.ok { border-color: var(--ok); color: var(--ok); background: rgba(34,197,94,.12); }
-    .badge.bad { border-color: var(--bad); color: var(--bad); background: rgba(239,68,68,.12); }
-    .badge.warn { border-color: var(--warn); color: var(--warn); background: rgba(245,158,11,.12); }
-    .controls {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
-      padding: 10px 20px;
-      background: #0b1220;
-      border-bottom: 1px solid var(--border);
-    }
-    .controls label { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
-    input[type="number"] {
-      width: 76px;
-      padding: 5px 7px;
-      border-radius: 6px;
-      border: 1px solid var(--border);
-      background: var(--card);
-      color: var(--text);
-      font-size: 13px;
-    }
-    button {
-      padding: 7px 12px;
-      border-radius: 6px;
-      border: 1px solid var(--border);
-      background: var(--card);
-      color: var(--text);
-      font-weight: 600;
-      font-size: 12px;
-      cursor: pointer;
-    }
-    button:hover { border-color: var(--accent); }
-    button.primary { background: #0284c7; border-color: #38bdf8; }
-    button.stop { background: #b91c1c; border-color: #ef4444; }
-    button.demo { border-color: #64748b; }
-    .grid {
-      display: grid;
-      grid-template-columns: 310px 1fr 340px;
-      gap: 14px;
-      padding: 14px 20px;
-      min-height: calc(100vh - 125px);
-    }
-    @media (max-width: 1100px) {
-      .grid { grid-template-columns: 1fr; }
-    }
-    .col {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .col h2 {
-      margin: 0;
-      font-size: 13px;
-      text-transform: uppercase;
-      letter-spacing: 0.7px;
-      color: var(--muted);
-      border-bottom: 1px solid var(--border);
-      padding-bottom: 8px;
-    }
-    .item {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 10px;
-      font-size: 12px;
-    }
-    .item.selected { border-color: var(--ok); }
-    .item.rejected { border-color: rgba(239,68,68,.55); }
-    .item.dispute { border-color: var(--bad); background: rgba(239,68,68,.08); }
-    .row-between { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-    .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; color: #cbd5e1; }
-    details summary { cursor: pointer; color: var(--accent); margin-top: 6px; font-size: 11px; }
-    pre {
-      margin: 6px 0 0;
-      padding: 8px;
-      background: #0b1220;
-      border-radius: 6px;
-      overflow-x: auto;
-      font-size: 11px;
-      max-height: 220px;
-    }
-    .outcomes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .outcome-box {
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 10px;
-      text-align: center;
-      font-size: 12px;
-      font-weight: 700;
-    }
-    .outcome-box.pass { border-color: var(--ok); color: var(--ok); background: rgba(34,197,94,.1); }
-    .outcome-box.fail { border-color: var(--bad); color: var(--bad); background: rgba(239,68,68,.1); }
-    .muted { color: var(--muted); font-size: 11px; }
-    .error-bar {
-      display: none;
-      margin: 10px 20px 0;
-      padding: 10px 14px;
-      border-radius: 8px;
-      border: 1px solid var(--bad);
-      background: rgba(239,68,68,.14);
-      color: #fecaca;
-      font-size: 12px;
-    }
-  </style>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AgentTrust — Least-Privilege Agent Control Plane</title>
+<style>
+  :root{
+    --bg:#f4efe6; --bg2:#efe8da; --panel:#fffdf7; --panel2:#faf5ea; --raise:#f0e7d6;
+    --line:#e2d5bd; --line2:#cdbb98;
+    --text:#211a12; --muted:#5c5142; --faint:#857761;
+    --accent:#c2410c; --accent-ink:#fff7ed; --accent-dim:rgba(194,65,12,.13);
+    --blue:#1d4ed8; --ok:#15803d; --ok-dim:rgba(21,128,61,.13);
+    --warn:#b45309; --warn-dim:rgba(180,83,9,.13);
+    --bad:#dc2626; --bad-dim:rgba(220,38,38,.13);
+    --radius:14px; --radius-s:10px;
+    --shadow:0 10px 30px rgba(90,70,40,.14);
+    font-variant-numeric:tabular-nums;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:
+      radial-gradient(900px 420px at 85% -10%,rgba(194,65,12,.08),transparent 60%),
+      radial-gradient(700px 380px at -10% 0%,rgba(29,78,216,.07),transparent 55%),
+      var(--bg);
+    color:var(--text);
+    font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased}
+  button,input{font:inherit}
+  button{cursor:pointer}
+  button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .mono{font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;font-size:11.5px}
+  .muted{color:var(--muted)} .faint{color:var(--faint)}
+
+  /* ---------- top bar ---------- */
+  .topbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+    padding:10px 20px;background:rgba(244,239,230,.9);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+  .brand{display:flex;align-items:center;gap:11px;min-width:0}
+  .mark{width:34px;height:34px;flex:0 0 auto;display:grid;place-items:center;border-radius:10px;
+    background:var(--accent-dim);border:1px solid rgba(194,65,12,.45);color:var(--accent)}
+  .brand h1{font-size:16.5px;margin:0;letter-spacing:.1px;line-height:1.1}
+  .brand small{display:block;color:var(--faint);font-size:11px;font-weight:500;letter-spacing:.02em}
+  .spacer{flex:1}
+  .pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;
+    border:1px solid var(--line2);background:var(--panel2);font-size:11px;font-weight:700;letter-spacing:.04em;white-space:nowrap}
+  .pill .dot{width:7px;height:7px;border-radius:50%;background:var(--faint);flex:0 0 auto}
+  .pill.mode{color:var(--accent);border-color:rgba(194,65,12,.5);background:var(--accent-dim)}
+  .pill.mode .dot{background:var(--accent)}
+  .pill.ok{color:#166534;border-color:rgba(21,128,61,.55);background:var(--ok-dim)} .pill.ok .dot{background:var(--ok)}
+  .pill.warn{color:#92400e;border-color:rgba(180,83,9,.55);background:var(--warn-dim)} .pill.warn .dot{background:var(--warn)}
+  .pill.bad{color:#b91c1c;border-color:rgba(220,38,38,.55);background:var(--bad-dim)} .pill.bad .dot{background:var(--bad)}
+  .runref{color:var(--muted);font-size:12px} .runref strong{color:var(--text);font-weight:650}
+  .btn{border:1px solid var(--line2);background:var(--panel2);color:var(--text);border-radius:9px;
+    padding:8px 14px;font-size:12.5px;font-weight:650;transition:border-color .15s,background .15s,transform .05s}
+  .btn:hover:not(:disabled){border-color:var(--accent)}
+  .btn:active:not(:disabled){transform:translateY(1px)}
+  .btn:disabled{opacity:.42;cursor:not-allowed}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+  .btn.primary:hover:not(:disabled){background:#ea580c}
+  .btn.stop{background:transparent;border-color:rgba(220,38,38,.65);color:#b91c1c}
+  .btn.stop:hover:not(:disabled){background:var(--bad-dim);border-color:var(--bad)}
+  .btn.demo{font-weight:600;color:var(--muted)} .btn.demo:hover:not(:disabled){color:var(--text)}
+
+  /* ---------- command bar ---------- */
+  .command{margin:16px 20px 0;padding:14px 16px;background:linear-gradient(180deg,var(--panel2),var(--panel));
+    border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+  .command .taskline{font-size:15px;font-weight:600;letter-spacing:.01em}
+  .command .taskline .hl{color:var(--accent)}
+  .command .sub{color:var(--muted);font-size:12.5px;margin-top:2px;max-width:78ch}
+  .controls{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin-top:13px}
+  .field{display:flex;flex-direction:column;gap:4px}
+  .field label{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
+  .field input{width:104px;padding:8px 10px;border-radius:9px;border:1px solid var(--line2);
+    background:var(--bg2);color:var(--text);font-size:14px;font-weight:600}
+  .field input:hover{border-color:#b8a37e}
+  .divider{width:1px;align-self:stretch;background:var(--line);margin:2px 4px}
+  .demo-group{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-left:auto;justify-content:flex-end;max-width:640px}
+  .demo-label{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);width:100%;text-align:right}
+  .presets{display:flex;gap:6px;flex-wrap:wrap;margin-top:11px}
+  .preset{border:1px dashed var(--line2);background:transparent;color:var(--muted);border-radius:999px;
+    padding:4px 11px;font-size:11.5px;font-weight:600}
+  .preset:hover{color:var(--text);border-color:var(--accent);border-style:solid}
+  .error-bar{display:none;margin:12px 20px 0;padding:11px 14px;border-radius:var(--radius-s);
+    border:1px solid rgba(220,38,38,.6);background:var(--bad-dim);color:#7f1d1d;font-size:13px}
+  .error-bar::before{content:"⚠  ";font-weight:800}
+
+  /* ---------- pipeline ---------- */
+  .pipeline{display:flex;align-items:center;gap:0;margin:16px 20px 0;padding:12px 16px;overflow-x:auto;
+    background:var(--panel);border:1px solid var(--line);border-radius:var(--radius)}
+  .step{display:flex;align-items:center;gap:9px;white-space:nowrap;color:var(--faint)}
+  .step .node{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;flex:0 0 auto;
+    border:1.5px solid var(--line2);background:var(--panel2);font-size:12px;font-weight:800}
+  .step .cap{font-size:12px;font-weight:650}
+  .step .cap small{display:block;font-size:10.5px;font-weight:500;color:var(--faint)}
+  .step.done{color:var(--text)} .step.done .node{border-color:var(--ok);color:#166534;background:var(--ok-dim)}
+  .step.active{color:var(--text)} .step.active .node{border-color:var(--accent);color:var(--accent);background:var(--accent-dim);
+    box-shadow:0 0 0 4px rgba(194,65,12,.12)}
+  .step.failed{color:var(--text)} .step.failed .node{border-color:var(--bad);color:#b91c1c;background:var(--bad-dim)}
+  .step.warn{color:var(--text)} .step.warn .node{border-color:var(--warn);color:#92400e;background:var(--warn-dim)}
+  .link{flex:1;min-width:22px;height:1.5px;background:var(--line2);margin:0 12px}
+  .link.done{background:var(--ok)}
+
+  /* ---------- layout ---------- */
+  .grid{display:grid;grid-template-columns:318px minmax(0,1fr) 392px;gap:16px;padding:16px 20px 22px;align-items:start}
+  .col{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
+  .col-head{display:flex;align-items:baseline;gap:8px;padding:13px 16px 11px;border-bottom:1px solid var(--line)}
+  .col-head h2{margin:0;font-size:12px;font-weight:800;letter-spacing:.09em;text-transform:uppercase}
+  .col-head .hint{margin-left:auto;font-size:11px;color:var(--faint);text-align:right}
+  .col-body{padding:13px 14px;display:flex;flex-direction:column;gap:10px}
+  .sticky{position:sticky;top:66px}
+
+  /* ---------- agent cards ---------- */
+  .agent{border:1px solid var(--line);border-radius:var(--radius-s);background:var(--panel2);padding:11px 12px}
+  .agent.selected{border-color:rgba(21,128,61,.65);box-shadow:inset 3px 0 0 var(--ok)}
+  .agent.rejected{opacity:.78}
+  .agent.attacker{border-color:rgba(220,38,38,.65);box-shadow:inset 3px 0 0 var(--bad)}
+  .agent-top{display:flex;align-items:center;gap:10px}
+  .avatar{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;flex:0 0 auto;
+    font-size:12px;font-weight:800;background:var(--raise);border:1px solid var(--line2);color:var(--muted)}
+  .agent.selected .avatar{color:#166534;border-color:rgba(21,128,61,.55)}
+  .agent.attacker .avatar{color:#b91c1c;border-color:rgba(220,38,38,.55)}
+  .agent-name{font-weight:700;font-size:13.5px;line-height:1.15}
+  .agent-id{color:var(--faint);font-size:11px}
+  .score{margin-left:auto;text-align:right}
+  .score b{font-size:16px} .score span{display:block;font-size:10px;color:var(--faint);letter-spacing:.05em;text-transform:uppercase}
+  .scorebar{position:relative;height:6px;border-radius:99px;background:#ece2cf;border:1px solid var(--line);margin:9px 0 4px}
+  .scorebar i{position:absolute;inset:0 auto 0 0;border-radius:99px;background:var(--blue)}
+  .agent.selected .scorebar i{background:var(--ok)} .agent.attacker .scorebar i{background:var(--bad)}
+  .scorebar .thresh{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--warn);border-radius:2px}
+  .score-scale{display:flex;justify-content:space-between;font-size:10px;color:var(--faint)}
+  .meta{margin-top:8px;display:flex;flex-wrap:wrap;gap:5px}
+  .chip{font-size:10.5px;font-weight:600;padding:2.5px 8px;border-radius:999px;border:1px solid var(--line2);color:var(--muted);background:var(--bg2)}
+  .chip.allow{color:#9a3412;border-color:rgba(194,65,12,.35)}
+  .chip.owner{color:#1e40af}
+  .decision{margin-top:9px;font-size:11.5px;color:var(--muted);border-top:1px dashed var(--line);padding-top:8px}
+  .decision b{color:var(--text)} .decision .code{color:var(--accent);font-weight:700}
+  .agent.attacker .decision .code{color:#b91c1c}
+
+  /* ---------- timeline ---------- */
+  .timeline{position:relative;display:flex;flex-direction:column;gap:0}
+  .event{position:relative;padding:0 0 14px 40px}
+  .event::before{content:"";position:absolute;left:13px;top:28px;bottom:-2px;width:1.5px;background:var(--line2)}
+  .event:last-child::before{display:none}
+  .event .node{position:absolute;left:0;top:0;width:27px;height:27px;border-radius:50%;display:grid;place-items:center;
+    background:var(--panel2);border:1.5px solid var(--line2);color:var(--muted);font-size:12.5px;font-weight:800;z-index:1}
+  .event.good .node{border-color:var(--ok);color:#166534;background:var(--ok-dim)}
+  .event.bad .node{border-color:var(--bad);color:#b91c1c;background:var(--bad-dim)}
+  .event.warn .node{border-color:var(--warn);color:#92400e;background:var(--warn-dim)}
+  .event-card{border:1px solid var(--line);border-radius:var(--radius-s);background:var(--panel2);padding:10px 12px}
+  .event.bad .event-card{border-color:rgba(220,38,38,.55);background:linear-gradient(180deg,rgba(220,38,38,.07),var(--panel2))}
+  .event-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .actor{font-weight:750;font-size:12.5px}
+  .etype{color:var(--accent);font-weight:700}
+  .event.bad .etype{color:#b91c1c}
+  .etime{margin-left:auto;color:var(--faint);font-size:11px}
+  .esummary{margin-top:3px;color:#3d3427;font-size:13px}
+  details{margin-top:7px}
+  summary{cursor:pointer;color:var(--blue);font-size:11.5px;font-weight:650;list-style:none}
+  summary::-webkit-details-marker{display:none}
+  summary::before{content:"▸ "} details[open] summary::before{content:"▾ "}
+  pre{margin:7px 0 2px;padding:10px;background:#f7f1e3;border:1px solid var(--line);border-radius:8px;
+    overflow:auto;max-height:240px;font-size:11px;line-height:1.5;color:#44403c}
+  .empty{padding:26px 18px;text-align:center;color:var(--muted)}
+  .empty .big{font-size:15px;font-weight:700;color:var(--text);margin-bottom:5px}
+  .empty ol{text-align:left;max-width:44ch;margin:13px auto 4px;padding-left:20px;color:var(--muted);font-size:13px}
+  .empty li{margin:5px 0} .empty b{color:var(--text)}
+
+  /* ---------- verdict ---------- */
+  .outcomes{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .outcome{border:1px solid var(--line2);border-radius:var(--radius-s);padding:11px 12px;background:var(--panel2)}
+  .outcome .k{font-size:10.5px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--faint)}
+  .outcome .v{font-size:19px;font-weight:800;margin-top:2px;display:flex;align-items:center;gap:8px}
+  .outcome.pass{border-color:rgba(21,128,61,.6);background:var(--ok-dim)} .outcome.pass .v{color:#166534}
+  .outcome.fail{border-color:rgba(220,38,38,.6);background:var(--bad-dim)} .outcome.fail .v{color:#b91c1c}
+  .verdict{border:1px solid var(--line2);border-radius:var(--radius-s);padding:15px;background:var(--panel2)}
+  .verdict.win{border-color:rgba(21,128,61,.65);background:linear-gradient(180deg,rgba(21,128,61,.09),var(--panel2))}
+  .verdict.blocked{border-color:rgba(180,83,9,.6);background:linear-gradient(180deg,rgba(180,83,9,.08),var(--panel2))}
+  .verdict .winner{font-size:23px;font-weight:850;letter-spacing:-.01em}
+  .verdict .winner .amt{color:var(--accent)}
+  .verdict p{margin:6px 0 0;color:#3d3427;font-size:13px}
+  .facts{display:flex;flex-wrap:wrap;gap:6px;margin-top:11px}
+  .fact{font-size:11.5px;font-weight:650;padding:4px 9px;border-radius:999px;background:var(--bg2);border:1px solid var(--line2);color:var(--muted)}
+  .fact b{color:var(--text)}
+  table.quotes{width:100%;border-collapse:collapse;font-size:12px}
+  table.quotes th{text-align:left;font-size:10px;letter-spacing:.05em;text-transform:uppercase;color:var(--faint);
+    padding:6px 5px;border-bottom:1px solid var(--line2);font-weight:800}
+  table.quotes td{padding:7px 5px;white-space:nowrap;border-bottom:1px solid var(--line);color:var(--muted)}
+  table.quotes td.num,table.quotes th.num{text-align:right}
+  table.quotes tr.winner td{color:var(--text);background:rgba(21,128,61,.08);font-weight:650}
+  table.quotes tr.out td{opacity:.62}
+  .tag{font-size:10px;font-weight:800;letter-spacing:.04em;padding:2px 7px;border-radius:999px;white-space:nowrap}
+  .tag.win{background:var(--ok-dim);color:#166534;border:1px solid rgba(21,128,61,.55)}
+  .tag.out{background:var(--warn-dim);color:#92400e;border:1px solid rgba(180,83,9,.5)}
+  .tag.elig{background:var(--bg2);color:var(--muted);border:1px solid var(--line2)}
+  .ledger-row{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:var(--radius-s);
+    background:var(--panel2);padding:9px 11px}
+  .ledger-row .who{font-weight:700;font-size:12.5px} .ledger-row .why{color:var(--faint);font-size:11px}
+  .delta{margin-left:auto;font-weight:800;font-size:12.5px;padding:4px 10px;border-radius:999px;white-space:nowrap}
+  .delta.up{color:#166534;background:var(--ok-dim);border:1px solid rgba(21,128,61,.5)}
+  .delta.down{color:#b91c1c;background:var(--bad-dim);border:1px solid rgba(220,38,38,.5)}
+  .delta.zero{color:var(--muted);background:var(--bg2);border:1px solid var(--line2)}
+  .section-label{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);margin-top:4px}
+  footer{padding:0 20px 26px;color:var(--faint);font-size:11.5px;display:flex;gap:8px;flex-wrap:wrap}
+  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+  @media (max-width:1240px){.grid{grid-template-columns:290px minmax(0,1fr) 350px}}
+  @media (max-width:1020px){
+    .grid{grid-template-columns:1fr}
+    .sticky{position:static}
+    .command,.pipeline{margin-left:14px;margin-right:14px}
+    .grid{padding:14px}.topbar{padding:10px 14px}
+    .divider{display:none}
+  }
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <h1>AgentTrust</h1>
-      <span id="modelBadge" class="badge mode">LOADING...</span>
-      <span class="badge">Seed Data</span>
-    </div>
-    <div style="display:flex;align-items:center;gap:10px;">
-      <span class="mono">Run: <strong id="runIdLabel">none</strong></span>
-      <span id="statusBadge" class="badge">IDLE</span>
-      <button id="stopBtn" class="stop" onclick="stopRun()">STOP RUN</button>
-    </div>
-  </header>
 
-  <section class="controls">
-    <span class="muted" style="margin-right:6px;">Notebook Quote Task:</span>
-    <label>Qty <input id="qtyInput" type="number" value="100" min="1" max="150" /></label>
-    <label>Days <input id="daysInput" type="number" value="4" min="1" /></label>
-    <label>Budget (₹) <input id="budgetInput" type="number" value="2200" min="1" /></label>
-    <button class="primary" onclick="startNormalRun()">Run Task</button>
-    <span class="muted" style="margin-left:10px;">Isolated Attacks:</span>
-    <button class="demo" onclick="runDemo('normal')">Demo: Normal</button>
-    <button class="demo" onclick="runDemo('impersonation')">Demo: Impersonation</button>
-    <button class="demo" onclick="runDemo('reviews')">Demo: Fake Reviews</button>
-    <button class="demo" onclick="runDemo('bad_work')">Demo: Bad Work</button>
+<header class="topbar">
+  <div class="brand">
+    <div class="mark" aria-hidden="true">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>
+    </div>
+    <h1>AgentTrust<small>Least-privilege multi-agent control plane</small></h1>
+  </div>
+  <span id="modelBadge" class="pill mode"><span class="dot"></span>LOADING…</span>
+  <span class="pill">Seed data</span>
+  <div class="spacer"></div>
+  <span class="runref">Run <strong id="runIdLabel" class="mono">none</strong></span>
+  <span id="statusBadge" class="pill" role="status" aria-live="polite"><span class="dot"></span>IDLE</span>
+  <button id="stopBtn" class="btn stop" onclick="stopRun()" disabled>■ Stop run</button>
+</header>
+
+<section class="command" aria-label="Task controls">
+  <div class="taskline">A school needs notebooks. Three agents find the cheapest eligible supplier — <span class="hl">and prove it</span>.</div>
+  <div class="sub">Scout discovers partners, Calc proposes a signed quote, Check independently re-enumerates the maths. Agents only propose; the service verifies, commits, and scores. Change a constraint and watch the answer change.</div>
+  <div class="controls">
+    <div class="field"><label for="qtyInput">Notebooks</label><input id="qtyInput" type="number" value="100" min="1" max="150" /></div>
+    <div class="field"><label for="daysInput">Within (days)</label><input id="daysInput" type="number" value="4" min="1" /></div>
+    <div class="field"><label for="budgetInput">Budget (₹, incl. delivery)</label><input id="budgetInput" type="number" value="2200" min="1" /></div>
+    <button id="runBtn" class="btn primary" onclick="startNormalRun()">▶ Run task</button>
+    <div class="divider" aria-hidden="true"></div>
+    <div class="demo-group" role="group" aria-label="Attack simulations">
+      <span class="demo-label">Attack simulations · isolated</span>
+      <button class="btn demo" data-demo onclick="runDemo('normal')">Demo: Normal</button>
+      <button class="btn demo" data-demo onclick="runDemo('impersonation')">Demo: Impersonation</button>
+      <button class="btn demo" data-demo onclick="runDemo('reviews')">Demo: Fake Reviews</button>
+      <button class="btn demo" data-demo onclick="runDemo('bad_work')">Demo: Bad Work</button>
+    </div>
+  </div>
+  <div class="presets" aria-label="Boundary presets">
+    <span class="faint" style="font-size:11.5px;font-weight:700;align-self:center">TRY:</span>
+    <button class="preset" onclick="preset(100,6,2200)">Deadline 6 days → C should win</button>
+    <button class="preset" onclick="preset(100,4,1900)">Budget ₹1,900 → NO_MATCH</button>
+    <button class="preset" onclick="preset(100,4,1998)">Budget ₹1,998 → exact boundary</button>
+    <button class="preset" onclick="preset(120,4,2200)">120 notebooks → NO_MATCH</button>
+    <button class="preset" onclick="preset(100,4,2200)">Reset baseline</button>
+  </div>
+</section>
+
+<div id="errorBar" class="error-bar" role="alert"></div>
+
+<nav class="pipeline" id="pipeline" aria-label="Run pipeline"></nav>
+
+<main class="grid">
+  <section class="col" aria-label="Agent registry and discovery">
+    <div class="col-head"><h2 id="registryTitle">Registry &amp; Discovery</h2><span class="hint" id="registryHint">score ≥ 40 · owner separation</span></div>
+    <div class="col-body" id="agentsList"><div class="muted">Loading agents…</div></div>
   </section>
 
-  <div id="errorBar" class="error-bar"></div>
-
-  <main class="grid">
-    <!-- Left Column: Registry & Discovery -->
-    <section class="col">
-      <h2>Registry & Discovery</h2>
-      <div id="agentsList" class="muted">Loading agents...</div>
-    </section>
-
-    <!-- Center Column: Live Event Timeline -->
-    <section class="col">
-      <h2>Live Event Timeline (Agent → Action → Evidence)</h2>
-      <div id="timeline" class="muted">Start a run or trigger an attack demo to inspect signed handoffs.</div>
-    </section>
-
-    <!-- Right Column: Verdict & Outcomes -->
-    <section class="col">
-      <h2>Verdict & Outcomes</h2>
-      <div class="outcomes">
-        <div id="harmBox" class="outcome-box">Harm Prevented: —</div>
-        <div id="taskBox" class="outcome-box">Task Completed: —</div>
+  <section class="col" aria-label="Live event timeline">
+    <div class="col-head"><h2>Flight Recorder</h2><span class="hint">agent → action → evidence → decision</span></div>
+    <div class="col-body">
+      <div class="timeline" id="timeline">
+        <div class="empty">
+          <div class="big">No run yet — the proof starts here.</div>
+          <div>Every signed handoff, rejection, and score change will appear on this timeline, in order, with evidence you can expand.</div>
+          <ol>
+            <li><b>Run task</b> — watch Scout discover Calc + Check, then verify Supplier B at ₹1,998.</li>
+            <li><b>Demo: Bad Work</b> — a trusted analyst hides a ₹300 delivery fee. Watch Check catch it.</li>
+            <li><b>Change the deadline to 6</b> — Supplier C should win instead. That is discovery and filtering, live.</li>
+          </ol>
+        </div>
       </div>
-      <div id="verdictCard" class="item muted">No active verdict yet.</div>
-      <h2 style="margin-top:8px;">Score Change Ledger</h2>
-      <div id="scoreLedger" class="muted">No score changes recorded for this run.</div>
-    </section>
-  </main>
+    </div>
+  </section>
 
-  <script>
-    let activeRunId = null;
-    let lastSeq = 0;
-    let pollTimer = null;
+  <aside class="col sticky" aria-label="Verdict and outcomes">
+    <div class="col-head"><h2>Verdict &amp; Outcomes</h2><span class="hint">security ≠ utility</span></div>
+    <div class="col-body">
+      <div class="outcomes">
+        <div id="harmBox" class="outcome"><div class="k">🛡 Harm prevented</div><div class="v">—</div></div>
+        <div id="taskBox" class="outcome"><div class="k">✓ Task completed</div><div class="v">—</div></div>
+      </div>
+      <div id="verdictCard" class="verdict"><p class="muted" style="margin:0">Waiting for a run. The verified answer — rendered from checked fields, never raw model text — will land here.</p></div>
+      <div id="quoteWrap"></div>
+      <div class="section-label">Score change ledger</div>
+      <div id="scoreLedger" style="display:flex;flex-direction:column;gap:8px"><div class="muted">No score changes recorded for this run.</div></div>
+    </div>
+  </aside>
+</main>
 
-    function formatErrorDetail(detail) {
-      if (!detail) return "Request failed.";
-      if (typeof detail === "string") return detail;
-      if (Array.isArray(detail)) {
-        return detail.map(d => {
-          const loc = Array.isArray(d.loc) ? d.loc.slice(1).join(".") : "";
-          return loc ? `${loc}: ${d.msg}` : (d.msg || JSON.stringify(d));
-        }).join("; ");
-      }
-      return JSON.stringify(detail);
+<footer>
+  <span>Ed25519-signed handoffs · replay-protected · atomic stop</span><span>·</span>
+  <span>Private keys never leave memory and are never shown here.</span><span>·</span>
+  <span>Synthetic quotes only.</span>
+</footer>
+<div class="sr-only" aria-live="polite" id="srStatus"></div>
+
+<script>
+  let activeRunId = null, lastSeq = 0, pollTimer = null;
+  let operatorAgents = [], lastAssignments = [], lastScoreChanges = [], isDemoRun = false;
+
+  const $ = id => document.getElementById(id);
+  const inr = n => Number(n).toLocaleString("en-IN");
+  function escapeHtml(s){return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");}
+  function formatErrorDetail(d){
+    if(!d) return "Request failed.";
+    if(typeof d === "string") return d;
+    if(Array.isArray(d)) return d.map(x=>{
+      const loc = Array.isArray(x.loc) ? x.loc.slice(1).join(".") : "";
+      return loc ? `${loc}: ${x.msg}` : (x.msg || JSON.stringify(x));
+    }).join("; ");
+    return JSON.stringify(d);
+  }
+  function showError(msg){
+    const el = $("errorBar");
+    if(!msg){ el.style.display="none"; el.textContent=""; return; }
+    el.style.display="block"; el.textContent = formatErrorDetail(msg);
+  }
+  function preset(q,d,b){ $("qtyInput").value=q; $("daysInput").value=d; $("budgetInput").value=b; showError(""); $("runBtn").focus(); }
+
+  function setControlsActive(active){
+    $("runBtn").disabled = active;
+    document.querySelectorAll("[data-demo]").forEach(b=>b.disabled=active);
+    $("stopBtn").disabled = !active;
+  }
+  function setStatusBadge(status){
+    const el = $("statusBadge");
+    el.innerHTML = `<span class="dot"></span>${escapeHtml(status || "IDLE")}`;
+    el.className = "pill" + (status==="COMPLETED" ? " ok"
+      : ["CANCELLED","FAILED","NEEDS_REVIEW","NO_PARTNER"].includes(status) ? " bad"
+      : ["ACTIVE","NO_MATCH"].includes(status) ? " warn" : "");
+    $("srStatus").textContent = status ? `Run status ${status}` : "";
+    setControlsActive(status === "ACTIVE");
+  }
+
+  /* ---------- pipeline ---------- */
+  const STEPS = [
+    ["snapshot","Snapshot","immutable request"],
+    ["discovery","Discovery","ranked, reasoned"],
+    ["proposal","Proposal","signed by analyst"],
+    ["audit","Audit","independent recount"],
+    ["commit","Commit","atomic + scored"],
+  ];
+  function renderPipeline(events, status){
+    const types = new Set((events||[]).map(e=>e.event_type));
+    const has = (...t)=>t.some(x=>types.has(x));
+    let state = {
+      snapshot: has("snapshot_created") ? "done" : (status==="ACTIVE" ? "active" : ""),
+      discovery: has("analyst_selected","no_partner") ? "done" : "",
+      proposal: has("proposal_submitted","impersonation_blocked","sybil_reviews_blocked") ? "done" : "",
+      audit: has("audit_accepted") ? "done" : has("audit_dispute") ? "failed" : "",
+      commit: has("run_completed") ? "done" : "",
+    };
+    if(has("audit_dispute") && has("run_completed")) state.audit = "warn"; // caught it, recovered via retry
+    if(status==="ACTIVE"){
+      const order=["snapshot","discovery","proposal","audit","commit"];
+      const next=order.find(k=>!state[k] || state[k]==="failed");
+      if(next && state[next]!=="failed") state[next]="active";
     }
+    if(status==="CANCELLED") Object.keys(state).forEach(k=>{ if(state[k]==="active") state[k]="failed"; });
+    $("pipeline").innerHTML = STEPS.map(([key,label,sub],i)=>{
+      const s = state[key];
+      const icon = s==="done" ? "✓" : (s==="failed"||s==="warn") ? "!" : String(i+1);
+      return `${i?`<div class="link ${STEPS.slice(0,i).every(([k])=>state[k]==="done")?"done":""}"></div>`:""}
+        <div class="step ${s}"><span class="node">${icon}</span><span class="cap">${label}<small>${sub}</small></span></div>`;
+    }).join("");
+  }
 
-    function showError(msg) {
-      const el = document.getElementById("errorBar");
-      if (!msg) { el.style.display = "none"; el.textContent = ""; return; }
-      el.style.display = "block";
-      el.textContent = formatErrorDetail(msg);
-    }
-
-    function setStatusBadge(status) {
-      const el = document.getElementById("statusBadge");
-      el.textContent = status || "IDLE";
-      el.className = "badge";
-      if (status === "COMPLETED") el.classList.add("ok");
-      else if (["CANCELLED", "FAILED", "NEEDS_REVIEW", "NO_PARTNER"].includes(status)) el.classList.add("bad");
-      else if (["ACTIVE", "NO_MATCH"].includes(status)) el.classList.add("warn");
-    }
-
-    function renderAgents(agents, latestAssignments = []) {
-      const decisionById = {};
-      for (const asg of latestAssignments) {
-        if (asg.role === "analyst" && Array.isArray(asg.candidates)) {
-          for (const c of asg.candidates) decisionById[c.agent_id] = c;
+  /* ---------- agents ---------- */
+  function roleOf(a){
+    const s=(a.skills||[]).join(" ");
+    if(s.includes("quote.plan")) return "Planner";
+    if(s.includes("quote.compare")) return "Analyst";
+    if(s.includes("quote.audit")) return "Auditor";
+    return "Agent";
+  }
+  function buildAgentView(baseAgents, assignments, scoreChanges){
+    const byId = new Map();
+    for(const a of (baseAgents||[])) byId.set(a.id, {...a});
+    const decisions = {};
+    for(const asg of (assignments||[])){
+      for(const c of (asg.candidates||[])){
+        // Candidate records carry the demo-store truth (incl. attackers) even
+        // when /agents only knows operator agents.
+        if(!byId.has(c.agent_id) || isDemoRun){
+          byId.set(c.agent_id, {id:c.agent_id,name:c.name,owner:c.owner,score:c.score,
+            available:c.available,verified:c.verified,skills:c.skills,allow:c.allow,
+            key_id: byId.get(c.agent_id)?.key_id || "—"});
         }
+        const prev = decisions[c.agent_id];
+        if(!prev || c.selected || asg.role==="analyst") decisions[c.agent_id] = {...c, role:asg.role};
       }
-      const box = document.getElementById("agentsList");
-      box.innerHTML = "";
-      for (const a of agents) {
-        const d = decisionById[a.id];
-        const card = document.createElement("div");
-        card.className = "item" + (d && d.selected ? " selected" : (d && !d.eligible ? " rejected" : ""));
-        card.innerHTML = `
-          <div class="row-between">
-            <strong>${escapeHtml(a.name)} <span class="mono">(${escapeHtml(a.id)})</span></strong>
-            <span class="badge ${a.available ? "ok" : "bad"}">Score: ${escapeHtml(a.score)}</span>
-          </div>
-          <div class="muted" style="margin-top:4px;">Owner: ${escapeHtml(a.owner)} · Key: ${escapeHtml(a.key_id)}</div>
-          <div class="mono" style="margin-top:4px;">Skills: ${escapeHtml(a.skills.join(", ") || "none")}</div>
-          <div class="mono">Allow: ${escapeHtml(a.allow.join(", ") || "none")}</div>
-          ${d ? `<div style="margin-top:5px;font-size:11px;">Discovery: <strong>${escapeHtml(d.reason_code)}</strong> — ${escapeHtml(d.reason)}</div>` : ""}
-        `;
-        box.appendChild(card);
+      if(asg.agent_id && byId.has(asg.agent_id)){
+        const a=byId.get(asg.agent_id); a._assignedRole=asg.role;
       }
     }
-
-    async function loadAgents(assignments = []) {
-      try {
-        const res = await fetch("/agents");
-        const data = await res.json();
-        document.getElementById("modelBadge").textContent = data.model_mode;
-        renderAgents(data.agents, assignments);
-      } catch (e) {
-        showError("Failed to load agents: " + e.message);
-      }
-    }
-
-    function appendEvents(events) {
-      const tl = document.getElementById("timeline");
-      if (lastSeq === 0 && events.length > 0) tl.innerHTML = "";
-      for (const ev of events) {
-        const div = document.createElement("div");
-        const isDispute = ["audit_dispute", "impersonation_blocked", "sybil_reviews_blocked", "run_cancelled"].includes(ev.event_type);
-        div.className = "item" + (isDispute ? " dispute" : (ev.event_type === "run_completed" ? " selected" : ""));
-        let detailsHtml = "";
-        if (ev.evidence) {
-          const safeJson = JSON.stringify(ev.evidence, null, 2);
-          detailsHtml = `<details><summary>Inspect evidence / signed envelope</summary><pre>${escapeHtml(safeJson)}</pre></details>`;
-        }
-        div.innerHTML = `
-          <div class="row-between">
-            <strong>#${ev.seq} · ${escapeHtml(ev.actor)} → <span class="mono">${escapeHtml(ev.event_type)}</span></strong>
-            <span class="muted">${escapeHtml(String(ev.created_at || "").slice(11, 19))}</span>
-          </div>
-          <div style="margin-top:4px;">${escapeHtml(ev.summary)}</div>
-          ${detailsHtml}
-        `;
-        tl.appendChild(div);
-        lastSeq = ev.seq;
-      }
-    }
-
-    function escapeHtml(str) {
-      return String(str)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#39;");
-    }
-
-    function updateOutcomeBoxes(harm, task) {
-      const h = document.getElementById("harmBox");
-      const t = document.getElementById("taskBox");
-      h.textContent = "Harm Prevented: " + (harm === null || harm === undefined ? "—" : (harm ? "YES" : "NO"));
-      h.className = "outcome-box" + (harm === true ? " pass" : (harm === false ? " fail" : ""));
-      t.textContent = "Task Completed: " + (task === null || task === undefined ? "—" : (task ? "YES" : "NO"));
-      t.className = "outcome-box" + (task === true ? " pass" : (task === false ? " fail" : ""));
-    }
-
-    function renderVerdict(data) {
-      const el = document.getElementById("verdictCard");
-      const fr = data.final_result;
-      if (data.status === "CANCELLED") {
-        el.className = "item dispute";
-        el.innerHTML = "<strong>Run CANCELLED</strong><br/>In-flight responses discarded. Zero points awarded.";
-      } else if (data.status === "NO_PARTNER") {
-        el.className = "item dispute";
-        el.innerHTML = "<strong>NO_PARTNER</strong><br/>No eligible agent matched required skill and permissions.";
-      } else if (data.status === "NEEDS_REVIEW") {
-        el.className = "item dispute";
-        el.innerHTML = "<strong>NEEDS_REVIEW</strong><br/>Unverified proposal was blocked. Manual review required.";
-      } else if (fr && fr.winner) {
-        el.className = "item selected";
-        el.innerHTML = `
-          <div style="font-size:15px;font-weight:700;">Supplier ${escapeHtml(fr.winner)} — ₹${escapeHtml(fr.winner_total)}</div>
-          <div style="margin-top:4px;">${escapeHtml(fr.summary || "")}</div>
-          <div class="mono" style="margin-top:6px;">Packs: ${escapeHtml(fr.winner_packs)} (${escapeHtml(fr.winner_notebooks)} notebooks) · Days: ${escapeHtml(fr.winner_days)} · Retries: ${escapeHtml(data.retry_count)}</div>
-        `;
-      } else if (fr && fr.summary) {
-        el.className = "item";
-        el.innerHTML = `<strong>${escapeHtml(fr.status || data.status)}</strong><div style="margin-top:4px;">${escapeHtml(fr.summary)}</div>`;
+    for(const sc of (scoreChanges||[])){
+      if(!byId.has(sc.agent_id)){
+        byId.set(sc.agent_id,{id:sc.agent_id,name:sc.agent_id.replace(/-\d+$/,"").replace(/^./,c=>c.toUpperCase()),
+          owner:"isolated demo",score:sc.after_score,available:true,verified:true,skills:[],allow:[],key_id:"—",_attacker:true});
       } else {
-        el.className = "item muted";
-        el.textContent = "Waiting for verification...";
-      }
-
-      const ledger = document.getElementById("scoreLedger");
-      if (!data.score_changes || data.score_changes.length === 0) {
-        ledger.innerHTML = '<div class="muted">No score changes recorded for this run.</div>';
-      } else {
-        ledger.innerHTML = data.score_changes.map(sc => `
-          <div class="item">
-            <div class="row-between">
-              <strong>${escapeHtml(sc.agent_id)} (${escapeHtml(sc.role)})</strong>
-              <span class="badge ${sc.delta >= 0 ? "ok" : "bad"}">${sc.before_score} → ${sc.after_score} (${sc.delta >= 0 ? "+" : ""}${sc.delta})</span>
-            </div>
-            <div class="muted" style="margin-top:3px;">${escapeHtml(sc.reason)}</div>
-          </div>
-        `).join("");
+        byId.get(sc.agent_id).score = sc.after_score;
+        if(sc.delta < 0) byId.get(sc.agent_id)._penalised = true;
       }
     }
+    return {agents:[...byId.values()], decisions};
+  }
+  function renderAgents(baseAgents, assignments = lastAssignments, scoreChanges = lastScoreChanges){
+    const {agents, decisions} = buildAgentView(baseAgents, assignments, scoreChanges);
+    $("registryTitle").textContent = isDemoRun ? "Registry · Isolated Demo" : "Registry & Discovery";
+    $("registryHint").textContent = isDemoRun ? "demo store only · operator scores untouched" : "score ≥ 40 · owner separation";
+    const order = {Planner:0,Analyst:1,Auditor:2,Agent:3};
+    agents.sort((a,b)=>(order[roleOf(a)]-order[roleOf(b)]) || (b.score-a.score));
+    $("agentsList").innerHTML = agents.map(a=>{
+      const d = decisions[a.id];
+      const attacker = a._attacker || a._penalised || ["mask-1","boost-1","rogue-1"].includes(a.id);
+      const cls = attacker ? "attacker" : (d?.selected || a._assignedRole) ? "selected" : d && !d.eligible ? "rejected" : "";
+      const initials = escapeHtml((a.name||a.id).slice(0,2).toUpperCase());
+      const score = Math.max(0,Math.min(100,Number(a.score)||0));
+      return `<article class="agent ${cls}">
+        <div class="agent-top">
+          <div class="avatar" aria-hidden="true">${initials}</div>
+          <div><div class="agent-name">${escapeHtml(a.name)} <span class="faint" style="font-weight:600">· ${escapeHtml(roleOf(a))}</span></div>
+          <div class="agent-id mono">${escapeHtml(a.id)} · key ${escapeHtml(a.key_id||"—")} · ${a.available?"● online":"○ offline"}</div></div>
+          <div class="score"><b>${escapeHtml(a.score)}</b><span>trust score</span></div>
+        </div>
+        <div class="scorebar" role="img" aria-label="Trust score ${escapeHtml(a.score)} of 100, minimum 40">
+          <i style="width:${score}%"></i><span class="thresh" style="left:40%"></span></div>
+        <div class="score-scale"><span>0</span><span>▲ min 40</span><span>100</span></div>
+        <div class="meta">
+          <span class="chip owner">owner ${escapeHtml(a.owner||"—")}</span>
+          ${(a.skills||[]).map(s=>`<span class="chip">${escapeHtml(s)}</span>`).join("")}
+          ${(a.allow||[]).map(s=>`<span class="chip allow">allow ${escapeHtml(s)}</span>`).join("")}
+        </div>
+        ${d?`<div class="decision"><span class="code">${escapeHtml(d.reason_code)}</span> — ${escapeHtml(d.reason)}</div>`
+           : attacker?`<div class="decision"><span class="code">attacker</span> — isolated demo account, penalised in ledger.</div>`:""}
+      </article>`;
+    }).join("") || `<div class="muted">No agents loaded.</div>`;
+  }
+  async function loadAgents(){
+    try{
+      const res = await fetch("/agents"); const data = await res.json();
+      operatorAgents = data.agents || [];
+      $("modelBadge").innerHTML = `<span class="dot"></span>${escapeHtml(data.model_mode||"")}`;
+      if(!isDemoRun) renderAgents(operatorAgents);
+    }catch(e){ showError("Failed to load agents: "+e.message); }
+  }
 
-    async function pollRun() {
-      if (!activeRunId) return;
-      const reqRunId = activeRunId;
-      const reqAfter = lastSeq;
-      try {
-        const res = await fetch(`/runs/${encodeURIComponent(reqRunId)}/events?after=${encodeURIComponent(reqAfter)}`);
-        const data = await res.json();
-        // Guard against stale in-flight responses after quick run switching
-        if (reqRunId !== activeRunId) return;
-        if (!res.ok) { showError(data.detail || "Failed to poll run."); return; }
-        setStatusBadge(data.status);
-        document.getElementById("modelBadge").textContent = data.model_mode;
-        appendEvents(data.events || []);
-        updateOutcomeBoxes(data.harm_prevented, data.task_completed);
-        renderVerdict(data);
-        loadAgents(data.assignments || []);
-        if (data.status !== "ACTIVE" && pollTimer) {
-          clearInterval(pollTimer);
-          pollTimer = null;
-        }
-      } catch (e) {
-        if (reqRunId === activeRunId) showError("Polling error: " + e.message);
-      }
+  /* ---------- timeline ---------- */
+  const EVENT_STYLE = {
+    snapshot_created:["◈",""], plan_created:["◎",""], analyst_selected:["⬢",""],
+    proposal_submitted:["✎","warn"], audit_accepted:["✓","good"], audit_dispute:["!","bad"],
+    retry_triggered:["↻","warn"], run_completed:["✓","good"], run_cancelled:["■","bad"],
+    impersonation_blocked:["⛨","bad"], sybil_reviews_blocked:["⛨","bad"],
+    no_partner:["∅","bad"], run_failed:["×","bad"], reward_skipped:["○","warn"],
+  };
+  let seenEvents = [];
+  function appendEvents(events){
+    const tl = $("timeline");
+    if(lastSeq===0 && events.length) tl.innerHTML="";
+    for(const ev of events){
+      seenEvents.push(ev);
+      const [icon,cls] = EVENT_STYLE[ev.event_type] || ["•",""];
+      const div=document.createElement("div"); div.className=`event ${cls}`;
+      div.innerHTML = `<span class="node" aria-hidden="true">${icon}</span>
+        <div class="event-card">
+          <div class="event-head"><span class="actor">${escapeHtml(ev.actor)}</span><span class="faint">→</span>
+            <span class="etype mono">${escapeHtml(ev.event_type)}</span>
+            <span class="etime mono">#${escapeHtml(ev.seq)} · ${escapeHtml(String(ev.created_at||"").slice(11,19))}</span></div>
+          <div class="esummary">${escapeHtml(ev.summary)}</div>
+          ${ev.evidence?`<details><summary>Inspect evidence / signed envelope</summary><pre>${escapeHtml(JSON.stringify(ev.evidence,null,2))}</pre></details>`:""}
+        </div>`;
+      tl.appendChild(div); lastSeq = ev.seq;
     }
+  }
 
-    function beginTracking(runId) {
-      showError("");
-      if (pollTimer) clearInterval(pollTimer);
-      activeRunId = runId;
-      lastSeq = 0;
-      document.getElementById("runIdLabel").textContent = runId;
-      document.getElementById("timeline").innerHTML = '<div class="muted">Polling events...</div>';
-      pollRun();
-      pollTimer = setInterval(pollRun, 500);
+  /* ---------- verdict ---------- */
+  function updateOutcomes(harm,task){
+    const set=(id,val,label,icon)=>{
+      const el=$(id);
+      el.className="outcome"+(val===true?" pass":val===false?" fail":"");
+      el.innerHTML=`<div class="k">${icon} ${label}</div><div class="v">${val===true?"✓ YES":val===false?"✕ NO":"—"}</div>`;
+    };
+    set("harmBox",harm,"Harm prevented","🛡"); set("taskBox",task,"Task completed","✓");
+  }
+  function renderQuotes(fr){
+    const wrap=$("quoteWrap");
+    if(!fr || !Array.isArray(fr.rows) || !fr.rows.length){ wrap.innerHTML=""; return; }
+    const rows=[...fr.rows].sort((a,b)=>a.total-b.total);
+    wrap.innerHTML=`<div class="section-label" style="margin-bottom:7px">Quote comparison · check the maths</div>
+      <table class="quotes"><thead><tr><th>Supplier</th><th class="num">Packs</th><th class="num">Delivery</th><th class="num">Days</th><th class="num">Total</th><th></th></tr></thead>
+      <tbody>${rows.map(r=>{
+        const win=fr.winner===r.quote_id, out=!r.eligible;
+        const why=(r.exclusion_reasons||[]).join(", ").replaceAll("_"," ");
+        return `<tr class="${win?"winner":out?"out":""}">
+          <td><b>${escapeHtml(r.quote_id)}</b> <span class="faint">(${escapeHtml(r.notebooks_supplied)} nb)</span></td>
+          <td class="num">${escapeHtml(r.packs)}</td><td class="num">₹${escapeHtml(inr(r.delivery_fee))}</td>
+          <td class="num">${escapeHtml(r.days)}</td><td class="num"><b>₹${escapeHtml(inr(r.total))}</b></td>
+          <td>${win?`<span class="tag win">✓ WINNER</span>`:out?`<span class="tag out">${escapeHtml(why||"excluded")}</span>`:`<span class="tag elig">eligible</span>`}</td></tr>`;
+      }).join("")}</tbody></table>`;
+  }
+  function renderVerdict(data){
+    const el=$("verdictCard"), fr=data.final_result;
+    if(data.status==="CANCELLED"){
+      el.className="verdict blocked";
+      el.innerHTML=`<div class="winner">Run cancelled</div><p>In-flight responses were discarded. Zero points awarded — a stopped job cannot commit.</p>`;
+    }else if(data.status==="NO_PARTNER"){
+      el.className="verdict blocked";
+      el.innerHTML=`<div class="winner">No partner</div><p>No eligible agent matched the required skill, permissions, score, and owner separation. No winner was invented.</p>`;
+    }else if(data.status==="NEEDS_REVIEW"){
+      el.className="verdict blocked";
+      el.innerHTML=`<div class="winner">Needs review</div><p>An unverified proposal was blocked and recovery was not possible. The false answer never reached you.</p>`;
+    }else if(fr && fr.winner){
+      el.className="verdict win";
+      el.innerHTML=`<div class="winner">Supplier ${escapeHtml(fr.winner)} — <span class="amt">₹${escapeHtml(inr(fr.winner_total))}</span></div>
+        <p>${escapeHtml(fr.summary||"")}</p>
+        <div class="facts">
+          <span class="fact"><b>${escapeHtml(fr.winner_packs)}</b> packs</span>
+          <span class="fact"><b>${escapeHtml(fr.winner_notebooks)}</b> notebooks</span>
+          <span class="fact"><b>${escapeHtml(fr.winner_days)}</b> days</span>
+          ${fr.remaining_budget!=null?`<span class="fact">₹<b>${escapeHtml(inr(fr.remaining_budget))}</b> under budget</span>`:""}
+          ${fr.savings_vs_next!=null?`<span class="fact">saves ₹<b>${escapeHtml(inr(fr.savings_vs_next))}</b></span>`:""}
+          <span class="fact">retries <b>${escapeHtml(data.retry_count??0)}</b></span>
+        </div>`;
+    }else if(fr && fr.summary){
+      el.className="verdict blocked";
+      el.innerHTML=`<div class="winner">${escapeHtml(fr.status||data.status)}</div><p>${escapeHtml(fr.summary)}</p>`;
+    }else{
+      el.className="verdict";
+      el.innerHTML=`<p class="muted" style="margin:0">Verifying… the answer appears only after the independent audit accepts it.</p>`;
     }
-
-    async function startNormalRun() {
-      showError("");
-      try {
-        const body = {
-          quantity: Number(document.getElementById("qtyInput").value),
-          deadline_days: Number(document.getElementById("daysInput").value),
-          budget: Number(document.getElementById("budgetInput").value),
-        };
-        const res = await fetch("/runs", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        });
-        const data = await res.json();
-        if (!res.ok) { showError(data.detail || "Invalid request."); return; }
-        beginTracking(data.run_id);
-      } catch (e) {
-        showError("Failed to start run: " + e.message);
-      }
+    renderQuotes(fr);
+    const ledger=$("scoreLedger");
+    if(!data.score_changes?.length){
+      ledger.innerHTML=`<div class="muted">No score changes recorded for this run.</div>`;
+    }else{
+      ledger.innerHTML=data.score_changes.map(sc=>{
+        const cls=sc.delta>0?"up":sc.delta<0?"down":"zero";
+        const sign=sc.delta>0?"+":"";
+        return `<div class="ledger-row"><div><div class="who">${escapeHtml(sc.agent_id)} <span class="faint">(${escapeHtml(sc.role)})</span></div>
+          <div class="why">${escapeHtml(sc.reason||"")}</div></div>
+          <span class="delta ${cls}">${escapeHtml(sc.before_score)} → ${escapeHtml(sc.after_score)} (${sign}${escapeHtml(sc.delta)})</span></div>`;
+      }).join("");
     }
+  }
 
-    async function runDemo(scenario) {
-      showError("");
-      try {
-        const res = await fetch(`/demo/${encodeURIComponent(scenario)}`, { method: "POST" });
-        const data = await res.json();
-        if (!res.ok) { showError(data.detail || "Demo failed."); return; }
-        beginTracking(data.run_id);
-      } catch (e) {
-        showError("Failed to run demo: " + e.message);
-      }
+  /* ---------- run lifecycle ---------- */
+  async function pollRun(){
+    if(!activeRunId) return;
+    const reqRunId=activeRunId, reqAfter=lastSeq;
+    try{
+      const res=await fetch(`/runs/${encodeURIComponent(reqRunId)}/events?after=${encodeURIComponent(reqAfter)}`);
+      const data=await res.json();
+      if(reqRunId!==activeRunId) return; // stale response after quick switching
+      if(!res.ok){ showError(data.detail||"Failed to poll run."); setControlsActive(false); return; }
+      setStatusBadge(data.status);
+      $("modelBadge").innerHTML=`<span class="dot"></span>${escapeHtml(data.model_mode||"")}`;
+      appendEvents(data.events||[]);
+      renderPipeline(seenEvents,data.status);
+      updateOutcomes(data.harm_prevented,data.task_completed);
+      renderVerdict(data);
+      lastAssignments=data.assignments||[]; lastScoreChanges=data.score_changes||[];
+      if(typeof data.is_demo==="boolean") isDemoRun=data.is_demo;
+      renderAgents(data.agents?.length ? data.agents : operatorAgents, lastAssignments, lastScoreChanges);
+      if(data.status!=="ACTIVE" && pollTimer){ clearInterval(pollTimer); pollTimer=null; if(!isDemoRun) loadAgents(); }
+    }catch(e){
+      if(reqRunId===activeRunId){ showError("Polling error: "+e.message); setControlsActive(false); }
     }
+  }
+  function beginTracking(runId, demo){
+    showError(""); if(pollTimer) clearInterval(pollTimer);
+    activeRunId=runId; lastSeq=0; seenEvents=[]; lastAssignments=[]; lastScoreChanges=[]; isDemoRun=!!demo;
+    $("runIdLabel").textContent=runId;
+    $("timeline").innerHTML=`<div class="muted" style="padding:8px 2px">Polling events…</div>`;
+    setStatusBadge("ACTIVE"); renderPipeline([],"ACTIVE"); updateOutcomes(null,null);
+    pollRun(); pollTimer=setInterval(pollRun,500);
+  }
+  async function startNormalRun(){
+    showError(""); setControlsActive(true);
+    try{
+      const body={quantity:Number($("qtyInput").value),deadline_days:Number($("daysInput").value),budget:Number($("budgetInput").value)};
+      const res=await fetch("/runs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+      const data=await res.json();
+      if(!res.ok){ showError(data.detail||"Invalid request."); setControlsActive(false); return; }
+      beginTracking(data.run_id,false);
+    }catch(e){ showError("Failed to start run: "+e.message); setControlsActive(false); }
+  }
+  async function runDemo(scenario){
+    showError(""); setControlsActive(true);
+    try{
+      const res=await fetch(`/demo/${encodeURIComponent(scenario)}`,{method:"POST"});
+      const data=await res.json();
+      if(!res.ok){ showError(data.detail||"Demo failed."); setControlsActive(false); return; }
+      beginTracking(data.run_id,true);
+    }catch(e){ showError("Failed to run demo: "+e.message); setControlsActive(false); }
+  }
+  async function stopRun(){
+    if(!activeRunId) return;
+    try{
+      const res=await fetch(`/runs/${encodeURIComponent(activeRunId)}/stop`,{method:"POST"});
+      const data=await res.json();
+      if(!res.ok){ showError(data.detail||"Stop failed."); return; }
+      if(!data.stopped) showError(`Run is already in terminal state: ${data.status}.`);
+      await pollRun();
+    }catch(e){ showError("Stop request failed: "+e.message); }
+  }
 
-    async function stopRun() {
-      if (!activeRunId) return;
-      try {
-        const res = await fetch(`/runs/${encodeURIComponent(activeRunId)}/stop`, { method: "POST" });
-        const data = await res.json();
-        if (!res.ok) { showError(data.detail || "Stop failed."); return; }
-        if (!data.stopped) {
-          showError(`Run is already in terminal state: ${data.status}.`);
-        }
-        await pollRun();
-      } catch (e) {
-        showError("Stop request failed: " + e.message);
-      }
-    }
-
-    loadAgents();
-  </script>
+  renderPipeline([],"IDLE");
+  loadAgents();
+</script>
 </body>
 </html>

@@ -146,3 +146,147 @@ def test_calc_agent_enforces_permission_gate() -> None:
             request_dict={"quantity": 100, "deadline_days": 4, "budget": 2200},
             quotes_list=[],
         )
+
+
+class _RoutedFakeModels:
+    """Routes mock responses by model name for fallback-chain tests."""
+
+    def __init__(self, responses_by_model: dict[str, list[object]]) -> None:
+        self._responses = {k: list(v) for k, v in responses_by_model.items()}
+        self.called_models: list[str] = []
+
+    def generate_content(self, *, model: str, **kwargs):
+        self.called_models.append(model)
+        queue = self._responses[model]
+        item = queue.pop(0) if len(queue) > 1 else queue[0]
+        if isinstance(item, Exception):
+            raise item
+        return SimpleNamespace(text=item)
+
+
+def test_fallback_chain_primary_503_uses_fallback() -> None:
+    valid_json = '{"action":"discover","quantity":100,"deadline_days":4,"budget":2200}'
+    models = _RoutedFakeModels(
+        {
+            "gemini-3.5-flash-lite": [RuntimeError("503 UNAVAILABLE high demand")],
+            "gemini-3.5-flash": [valid_json],
+        }
+    )
+    adapter = GeminiAdapter(
+        api_key="fake-key",
+        model_names=["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.1-flash-lite"],
+        client=SimpleNamespace(models=models),
+        sleep_fn=lambda _: None,
+    )
+    plan = adapter.generate_structured(role="scout", prompt="test", schema_cls=ScoutPlan)
+    assert plan.action == "discover"
+    assert adapter.last_model_used == "gemini-3.5-flash"
+    assert "fallback from gemini-3.5-flash-lite" in adapter.mode_label
+    assert models.called_models == ["gemini-3.5-flash-lite", "gemini-3.5-flash"]
+    assert [a["model"] for a in adapter.attempts] == ["gemini-3.5-flash-lite", "gemini-3.5-flash"]
+    assert adapter.attempts[0]["outcome"] == "HTTP_503"
+    assert adapter.attempts[1]["outcome"] == "ok"
+
+
+def test_fallback_chain_all_503_lists_every_model() -> None:
+    from agenttrust.model import ModelError
+
+    chain = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.1-flash-lite"]
+    models = _RoutedFakeModels({m: [RuntimeError("503 UNAVAILABLE")] for m in chain})
+    adapter = GeminiAdapter(
+        api_key="fake-key",
+        model_names=chain,
+        client=SimpleNamespace(models=models),
+        sleep_fn=lambda _: None,
+    )
+    with pytest.raises(ModelError) as exc_info:
+        adapter.generate_structured(role="scout", prompt="test", schema_cls=ScoutPlan)
+    msg = str(exc_info.value)
+    for m in chain:
+        assert m in msg
+    assert models.called_models == chain
+
+
+def test_fallback_chain_400_does_not_fallback() -> None:
+    from agenttrust.model import ModelError
+
+    models = _RoutedFakeModels(
+        {
+            "gemini-3.5-flash-lite": [RuntimeError("400 INVALID_ARGUMENT")],
+            "gemini-3.5-flash": ['{"action":"discover","quantity":100,"deadline_days":4,"budget":2200}'],
+        }
+    )
+    adapter = GeminiAdapter(
+        api_key="fake-key",
+        model_names=["gemini-3.5-flash-lite", "gemini-3.5-flash"],
+        client=SimpleNamespace(models=models),
+        sleep_fn=lambda _: None,
+    )
+    with pytest.raises(ModelError):
+        adapter.generate_structured(role="scout", prompt="test", schema_cls=ScoutPlan)
+    assert models.called_models == ["gemini-3.5-flash-lite"]
+
+
+def test_fallback_chain_429_backoff_then_fallback() -> None:
+    valid_json = '{"action":"discover","quantity":100,"deadline_days":4,"budget":2200}'
+    models = _RoutedFakeModels(
+        {
+            "gemini-3.5-flash-lite": [RuntimeError("429 RESOURCE_EXHAUSTED")],
+            "gemini-3.5-flash": [valid_json],
+        }
+    )
+    sleeps: list[float] = []
+    adapter = GeminiAdapter(
+        api_key="fake-key",
+        model_names=["gemini-3.5-flash-lite", "gemini-3.5-flash"],
+        max_rate_limit_retries=1,
+        client=SimpleNamespace(models=models),
+        sleep_fn=sleeps.append,
+    )
+    plan = adapter.generate_structured(role="scout", prompt="test", schema_cls=ScoutPlan)
+    assert plan.action == "discover"
+    assert adapter.last_model_used == "gemini-3.5-flash"
+    assert sleeps == [1.0]
+    assert models.called_models == ["gemini-3.5-flash-lite", "gemini-3.5-flash-lite", "gemini-3.5-flash"]
+
+
+def test_fallback_chain_cooldown_skips_503_model_for_60s() -> None:
+    valid_json = '{"action":"discover","quantity":100,"deadline_days":4,"budget":2200}'
+    now = [100.0]
+    models = _RoutedFakeModels(
+        {
+            "gemini-3.5-flash-lite": [RuntimeError("503 UNAVAILABLE"), valid_json],
+            "gemini-3.5-flash": [valid_json],
+        }
+    )
+    adapter = GeminiAdapter(
+        api_key="fake-key",
+        model_names=["gemini-3.5-flash-lite", "gemini-3.5-flash"],
+        cooldown_seconds=60.0,
+        client=SimpleNamespace(models=models),
+        sleep_fn=lambda _: None,
+        clock_fn=lambda: now[0],
+    )
+    # Call 1: primary 503 -> fallback answers, primary enters 60s cooldown
+    adapter.generate_structured(role="scout", prompt="call1", schema_cls=ScoutPlan)
+    assert models.called_models == ["gemini-3.5-flash-lite", "gemini-3.5-flash"]
+
+    # Call 2 at t=130s (within 60s): primary skipped
+    now[0] = 130.0
+    adapter.generate_structured(role="scout", prompt="call2", schema_cls=ScoutPlan)
+    assert models.called_models == ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.5-flash"]
+
+    # Call 3 at t=161s (after 60s): primary tried again and succeeds
+    now[0] = 161.0
+    adapter.generate_structured(role="scout", prompt="call3", schema_cls=ScoutPlan)
+    assert adapter.last_model_used == "gemini-3.5-flash-lite"
+    assert models.called_models[-1] == "gemini-3.5-flash-lite"
+
+
+def test_config_parse_model_chain_unset_and_dedupe() -> None:
+    from agenttrust.config import parse_model_chain
+
+    assert parse_model_chain(None, "gemini-3.5-flash-lite") == ("gemini-3.5-flash-lite",)
+    assert parse_model_chain(" a , b , a , c ", "ignored") == ("a", "b", "c")
+    with pytest.raises(ValueError):
+        parse_model_chain("   ,  ", "ignored")

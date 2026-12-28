@@ -10,13 +10,14 @@ Owns:
 
 from __future__ import annotations
 
+import hashlib
 import threading
 import uuid
 from typing import Any, Callable
 
 from agenttrust.agents import CalcAgent, CheckAgent, ScoutAgent
 from agenttrust.config import POLICY, PolicyConfig
-from agenttrust.identity import Keyring, SignedEnvelope, verify_envelope_crypto
+from agenttrust.identity import Keyring, SignedEnvelope, canonical_json_bytes, verify_envelope_crypto
 from agenttrust.model import ModelAdapter
 from agenttrust.pricing import Quote, QuoteRequest
 from agenttrust.registry import discover_candidates
@@ -110,9 +111,11 @@ class Orchestrator:
         req_dict = request.model_dump()
         quotes_list = [q.model_dump() for q in quotes]
         snapshot = {"request": req_dict, "quotes": quotes_list}
+        input_hash = hashlib.sha256(canonical_json_bytes(snapshot)).hexdigest()
         rid = self.store.create_run(
             request=req_dict,
             snapshot=snapshot,
+            input_hash=input_hash,
             model_mode=self.model.mode_label,
             source=source,
             run_id=run_id,
@@ -427,33 +430,46 @@ class Orchestrator:
                         before_commit_hook(run_id)
 
                     # Atomic final commit checking run is still ACTIVE
-                    score_awards = [
-                        {
-                            "agent_id": scout_card.id,
-                            "role": "planner",
-                            "reward_type": "validated_assignment",
-                            "delta": self.policy.reward_valid_assignment,
-                            "reason": "Validated planning and discovery.",
-                            "evidence_id": f"{run_id}:planner:{scout_asg_id}:reward",
-                        },
-                        {
-                            "agent_id": analyst_card.id,
-                            "role": "analyst",
-                            "reward_type": "validated_assignment",
-                            "delta": self.policy.reward_valid_assignment,
-                            "reason": "Independently verified quote calculation.",
-                            "evidence_id": f"{run_id}:analyst:{analyst_asg_id}:reward",
-                        },
-                        {
-                            "agent_id": auditor_card.id,
-                            "role": "auditor",
-                            "reward_type": "validated_assignment",
-                            "delta": self.policy.reward_valid_assignment,
-                            "reason": "Completed independent enumeration audit.",
-                            "evidence_id": f"{run_id}:auditor:{auditor_asg_id}:reward",
-                        },
-                    ]
                     is_no_match = audit_verdict.expected_status == "NO_MATCH"
+                    input_hash = hashlib.sha256(canonical_json_bytes(snapshot)).hexdigest()
+                    skip_reward_reason: str | None = None
+                    if run["source"] == "operator":
+                        if is_no_match:
+                            skip_reward_reason = "No points awarded: operator run ended in NO_MATCH."
+                        elif self.store.has_rewarded_operator_run(input_hash):
+                            skip_reward_reason = (
+                                "No points awarded: duplicate operator input already rewarded."
+                            )
+
+                    if skip_reward_reason is not None:
+                        score_awards: list[dict[str, Any]] = []
+                    else:
+                        score_awards = [
+                            {
+                                "agent_id": scout_card.id,
+                                "role": "planner",
+                                "reward_type": "validated_assignment",
+                                "delta": self.policy.reward_valid_assignment,
+                                "reason": "Validated planning and discovery.",
+                                "evidence_id": f"{run_id}:planner:{scout_asg_id}:reward",
+                            },
+                            {
+                                "agent_id": analyst_card.id,
+                                "role": "analyst",
+                                "reward_type": "validated_assignment",
+                                "delta": self.policy.reward_valid_assignment,
+                                "reason": "Independently verified quote calculation.",
+                                "evidence_id": f"{run_id}:analyst:{analyst_asg_id}:reward",
+                            },
+                            {
+                                "agent_id": auditor_card.id,
+                                "role": "auditor",
+                                "reward_type": "validated_assignment",
+                                "delta": self.policy.reward_valid_assignment,
+                                "reason": "Completed independent enumeration audit.",
+                                "evidence_id": f"{run_id}:auditor:{auditor_asg_id}:reward",
+                            },
+                        ]
                     committed = self.store.commit_completion(
                         run_id,
                         final_result,
@@ -465,6 +481,15 @@ class Orchestrator:
                     )
                     if not committed:
                         return self.store.get_run(run_id)  # type: ignore[return-value]
+
+                    if skip_reward_reason is not None:
+                        self.store.append_event(
+                            run_id=run_id,
+                            actor="service",
+                            event_type="reward_skipped",
+                            summary=skip_reward_reason,
+                            evidence={"input_hash": input_hash, "source": run["source"]},
+                        )
 
                     self.store.append_event(
                         run_id=run_id,

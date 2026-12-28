@@ -243,3 +243,32 @@ def test_seed_upsert_preserves_score_and_availability(tmp_path: Path) -> None:
     calc = store.get_agent("calc-1")
     assert calc.score == 75
     assert calc.available is False
+
+
+def test_score_delta_records_actual_clamped_change(tmp_path: Path) -> None:
+    store = _make_store(tmp_path)
+    # Set check-1 score to 99 so +3 clamps to 100 (actual delta = +1)
+    kr = Keyring()
+    card = store.get_agent("check-1").model_copy(update={"score": 99})
+    store.upsert_agent(card)
+
+    r1 = store.create_run(request={"qty": 100}, snapshot={"qty": 100}, model_mode="TEST MODE")
+    c1 = store.apply_score_change(
+        run_id=r1, agent_id="check-1", role="auditor",
+        reward_type="validated_assignment", delta=3, reason="near cap", evidence_id="ev-clamp-1",
+    )
+    assert c1 is not None
+    assert c1["before_score"] == 99
+    assert c1["after_score"] == 100
+    assert c1["delta"] == 1
+
+    # Already at cap 100 -> actual delta must be 0, not +3
+    r2 = store.create_run(request={"qty": 100}, snapshot={"qty": 100}, model_mode="TEST MODE")
+    c2 = store.apply_score_change(
+        run_id=r2, agent_id="check-1", role="auditor",
+        reward_type="validated_assignment", delta=3, reason="at cap", evidence_id="ev-clamp-2",
+    )
+    assert c2 is not None
+    assert c2["before_score"] == 100
+    assert c2["after_score"] == 100
+    assert c2["delta"] == 0

@@ -9,7 +9,7 @@ A personal AI Engineer portfolio project implementing a **trustworthy, least-pri
 - **OS:** Windows (PowerShell)
 - **Python:** 3.12.6
 - **Default offline mode:** `AGENTTRUST_MODEL_MODE=test` (`TEST MODE`, 0 API quota used)
-- **Live LLM mode:** `AGENTTRUST_MODEL_MODE=gemini` with `GEMINI_MODEL=gemini-3.5-flash-lite` (Google AI Studio free tier)
+- **Live LLM mode:** `AGENTTRUST_MODEL_MODE=gemini` with `GEMINI_MODEL=gemini-3.5-flash-lite` (Google AI Studio free tier). Optionally set `GEMINI_MODELS=gemini-3.5-flash-lite,gemini-3.5-flash,gemini-3.1-flash-lite` to enable an ordered fallback chain on transient `503`/`500`/`429` errors (with a 60s in-memory cooldown on `503`; non-transient `400`/auth/timeout errors still fail visibly with no fallback, and there is never a silent fallback to `TEST MODE`).
 
 ## Quick Setup (Windows PowerShell)
 ```powershell
@@ -24,7 +24,7 @@ Copy-Item .env.example .env
 ```powershell
 python -m pytest -q
 ```
-Last observed result: **`58 passed`** offline (0 network calls, 0 API quota used).
+Last observed result: **`67 passed`** offline (0 network calls, 0 API quota used).
 
 ## Run the 4 Isolated Scenarios (CLI)
 ```powershell

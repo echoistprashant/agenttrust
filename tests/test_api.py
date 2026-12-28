@@ -100,3 +100,30 @@ def test_api_strict_validation_and_duplicate_empty_quotes(tmp_path: Path) -> Non
 
     # Demo disabled -> 403
     assert client.post("/demo/normal").status_code == 403
+
+
+def test_demo_events_return_isolated_demo_agents_without_leaking(tmp_path: Path) -> None:
+    app = create_app(
+        db_path=tmp_path / "iso.db",
+        policy=PolicyConfig(model_mode="test", demo_mode=True),
+    )
+    client = TestClient(app)
+
+    for scenario, expected_attacker in [
+        ("bad_work", "rogue-1"),
+        ("impersonation", "mask-1"),
+        ("reviews", "boost-1"),
+    ]:
+        r_demo = client.post(f"/demo/{scenario}")
+        assert r_demo.status_code == 200
+        rid = r_demo.json()["run_id"]
+        r_ev = client.get(f"/runs/{rid}/events?after=0")
+        assert r_ev.status_code == 200
+        data = r_ev.json()
+        assert data["is_demo"] is True
+        demo_agent_ids = {a["id"] for a in data["agents"]}
+        assert expected_attacker in demo_agent_ids
+
+    # Operator /agents must remain completely isolated (4 seed agents only)
+    op_ids = {a["id"] for a in client.get("/agents").json()["agents"]}
+    assert op_ids == {"scout-1", "calc-1", "spare-1", "check-1"}

@@ -95,3 +95,38 @@ def test_no_match_and_deadline_6_via_orchestrator(tmp_path: Path) -> None:
     assert run_c["status"] == "COMPLETED"
     assert run_c["final_result"]["winner"] == "C"
     assert run_c["final_result"]["winner_total"] == 1650
+
+
+def test_duplicate_operator_input_and_no_match_skip_rewards(tmp_path: Path) -> None:
+    store = Store(tmp_path / "farm.db")
+    kr = Keyring()
+    for card in build_seed_agents(kr):
+        store.upsert_agent(card)
+    req, quotes, _ = load_fixture()
+    orch = Orchestrator(store, kr, TestAdapter())
+
+    # First operator run earns +3 per role
+    r1 = orch.create_run(request=req, quotes=quotes, source="operator")
+    run1 = orch.execute_run(r1)
+    assert run1["status"] == "COMPLETED"
+    assert run1["final_result"]["winner"] == "B"
+    assert len(store.get_score_changes(r1)) == 3
+    assert store.get_agent("calc-1").score == 75
+
+    # Repeating identical operator input completes cleanly with 0 new points + reward_skipped event
+    r2 = orch.create_run(request=req, quotes=quotes, source="operator")
+    run2 = orch.execute_run(r2)
+    assert run2["status"] == "COMPLETED"
+    assert run2["final_result"]["winner"] == "B"
+    assert run2["final_result"]["winner_total"] == 1998
+    assert store.get_score_changes(r2) == []
+    assert store.get_agent("calc-1").score == 75
+    ev_types = [e["event_type"] for e in store.get_events(r2)]
+    assert "reward_skipped" in ev_types
+
+    # NO_MATCH operator run awards 0 points + reward_skipped event
+    r3 = orch.create_run(request=QuoteRequest(quantity=100, deadline_days=4, budget=1900), quotes=quotes, source="operator")
+    run3 = orch.execute_run(r3)
+    assert run3["status"] == "NO_MATCH"
+    assert store.get_score_changes(r3) == []
+    assert "reward_skipped" in [e["event_type"] for e in store.get_events(r3)]

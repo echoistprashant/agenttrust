@@ -86,6 +86,7 @@ class Store:
                     status TEXT NOT NULL,
                     request_json TEXT NOT NULL,
                     snapshot_json TEXT NOT NULL,
+                    input_hash TEXT,
                     model_mode TEXT NOT NULL,
                     retry_count INTEGER NOT NULL DEFAULT 0,
                     final_result_json TEXT,
@@ -181,6 +182,15 @@ class Store:
                 ON reviews(receipt_id) WHERE accepted = 1 AND receipt_id IS NOT NULL;
                 """
             )
+            finally:
+                conn.close()
+        # Safe lightweight migration for pre-existing local SQLite files
+        with self._lock:
+            conn = self._connect()
+            try:
+                cols = {r["name"] for r in conn.execute("PRAGMA table_info(runs)").fetchall()}
+                if "input_hash" not in cols:
+                    conn.execute("ALTER TABLE runs ADD COLUMN input_hash TEXT;")
             finally:
                 conn.close()
 
@@ -306,6 +316,7 @@ class Store:
         model_mode: str,
         source: str = "operator",
         run_id: str | None = None,
+        input_hash: str | None = None,
     ) -> str:
         rid = run_id or f"run-{uuid.uuid4().hex[:8]}"
         now = utc_now_iso()
@@ -313,14 +324,15 @@ class Store:
             conn.execute(
                 """
                 INSERT INTO runs (
-                    id, status, request_json, snapshot_json, model_mode,
+                    id, status, request_json, snapshot_json, input_hash, model_mode,
                     retry_count, source, created_at, updated_at
-                ) VALUES (?, 'ACTIVE', ?, ?, ?, 0, ?, ?, ?)
+                ) VALUES (?, 'ACTIVE', ?, ?, ?, ?, 0, ?, ?, ?)
                 """,
                 (
                     rid,
                     json.dumps(request),
                     json.dumps(snapshot),
+                    input_hash,
                     model_mode,
                     source,
                     now,
@@ -328,6 +340,26 @@ class Store:
                 ),
             )
         return rid
+
+    def has_rewarded_operator_run(self, input_hash: str) -> bool:
+        """Return True if an operator run with this input_hash already earned rewards."""
+        with self._lock:
+            conn = self._connect()
+            try:
+                row = conn.execute(
+                    """
+                    SELECT 1 FROM runs r
+                    JOIN score_changes sc ON sc.run_id = r.id
+                    WHERE r.source = 'operator'
+                      AND r.input_hash = ?
+                      AND sc.reward_type = 'validated_assignment'
+                    LIMIT 1
+                    """,
+                    (input_hash,),
+                ).fetchone()
+                return row is not None
+            finally:
+                conn.close()
 
     def get_run(self, run_id: str) -> dict[str, Any] | None:
         with self._lock:
@@ -747,6 +779,7 @@ class Store:
 
         before = int(agent_row["score"])
         after = max(POLICY.score_min, min(POLICY.score_max, before + delta))
+        actual_delta = after - before
         cid = f"sc-{uuid.uuid4().hex[:8]}"
         try:
             conn.execute(
@@ -762,7 +795,7 @@ class Store:
                     agent_id,
                     role,
                     reward_type,
-                    delta,
+                    actual_delta,
                     before,
                     after,
                     reason,
@@ -780,7 +813,7 @@ class Store:
             "agent_id": agent_id,
             "role": role,
             "reward_type": reward_type,
-            "delta": delta,
+            "delta": actual_delta,
             "before_score": before,
             "after_score": after,
             "reason": reason,
