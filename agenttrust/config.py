@@ -1,0 +1,95 @@
+"""Centralized policy constants and environment configuration for AgentTrust.
+
+Every tunable threshold lives here so policy changes are single-line edits and
+can never drift across modules.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from typing import Literal
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+ModelMode = Literal["test", "gemini"]
+_VALID_MODEL_MODES = {"test", "gemini"}
+
+
+def _parse_bool(value: str | None, default: bool) -> bool:
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+@dataclass(frozen=True)
+class PolicyConfig:
+    """Immutable policy and runtime configuration."""
+
+    # Reputation scoring policy (clamped to [score_min, score_max])
+    start_score: int = 50
+    min_score: int = 40
+    score_min: int = 0
+    score_max: int = 100
+    reward_valid_assignment: int = 3
+    penalty_bad_work: int = -12
+    penalty_impersonation: int = -10
+
+    # Orchestration & task bounds
+    retry_limit: int = 1
+    max_demand: int = 150
+    max_calls_per_role: int = 3
+    max_repair_attempts: int = 1
+
+    # Cryptographic envelope & UI polling
+    message_ttl_seconds: int = 300
+    poll_interval_ms: int = 500
+
+    # Runtime / model backend settings
+    model_mode: ModelMode = "test"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+    gemini_timeout_s: float = 30.0
+    host: str = "127.0.0.1"
+    port: int = 8000
+    demo_mode: bool = True
+
+    def __post_init__(self) -> None:
+        if self.model_mode not in _VALID_MODEL_MODES:
+            raise ValueError(
+                f"Invalid AGENTTRUST_MODEL_MODE={self.model_mode!r}. "
+                f"Expected one of {sorted(_VALID_MODEL_MODES)}."
+            )
+        if not (self.score_min <= self.min_score <= self.start_score <= self.score_max):
+            raise ValueError("Score thresholds must satisfy score_min <= min_score <= start_score <= score_max.")
+        if self.retry_limit < 0:
+            raise ValueError("retry_limit must be >= 0.")
+        if self.max_demand <= 0:
+            raise ValueError("max_demand must be > 0.")
+        if self.max_calls_per_role <= 0:
+            raise ValueError("max_calls_per_role must be > 0.")
+        if self.max_repair_attempts < 0:
+            raise ValueError("max_repair_attempts must be >= 0.")
+
+
+def load_policy() -> PolicyConfig:
+    """Load and validate runtime policy from environment variables."""
+    raw_mode = os.getenv("AGENTTRUST_MODEL_MODE", "test").strip().lower()
+    if raw_mode not in _VALID_MODEL_MODES:
+        raise ValueError(
+            f"Invalid AGENTTRUST_MODEL_MODE={raw_mode!r}. "
+            f"Expected one of {sorted(_VALID_MODEL_MODES)}."
+        )
+    return PolicyConfig(
+        model_mode=raw_mode,  # type: ignore[arg-type]
+        gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+        gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip(),
+        host=os.getenv("AGENTTRUST_HOST", "127.0.0.1").strip(),
+        port=int(os.getenv("AGENTTRUST_PORT", "8000")),
+        demo_mode=_parse_bool(os.getenv("AGENTTRUST_DEMO_MODE"), default=True),
+    )
+
+
+POLICY = load_policy()
